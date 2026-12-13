@@ -45,6 +45,30 @@ public final class SheetData {
         /** Voller Name wie in der Helden-Software („Repräsentation: Elf“) – unter ihm stehen eigene Tooltip-Texte. */
         public String vollName = "";
         public boolean nachteil, vorteil;
+        /**
+         * Auswahlen eines Eintrags, den die Helden-Software im Druck zusammenfasst („Ortskenntnis (Stadtteil/Kleinstadt,
+         * Strecke 1)“, „Begabung für [Talent] (Speere, Alchimie)“): je Auswahl ihr Name und ihr eigener Kommentar.
+         */
+        public final List<Auswahl> auswahlen = new ArrayList<>();
+    }
+
+    public static final class Auswahl {
+        public String name = "", kommentar = "";
+    }
+
+    /** Liest die Auswahlen („auswahlen/auswahl“) eines Eintrags samt Kommentar je Auswahl. */
+    private static void auswahlenLesen(Element e, Eintrag x) {
+        Element aw = child(e, "auswahlen");
+        if (aw == null) return;
+        for (Element a : children(aw)) {
+            if (!"auswahl".equals(a.getNodeName())) continue;
+            Auswahl y = new Auswahl();
+            y.name = text(a, "name");
+            y.kommentar = text(a, "kommentar");
+            if (!y.name.isEmpty()) x.auswahlen.add(y);
+        }
+        // nur eine Auswahl: ihr Kommentar ist der Kommentar des Eintrags (steht dann nicht direkt am Eintrag)
+        if (x.auswahlen.size() == 1 && x.kommentar.isEmpty()) x.kommentar = x.auswahlen.get(0).kommentar;
     }
 
     /**
@@ -110,6 +134,8 @@ public final class SheetData {
     public String name = "", rasse = "", kultur = "", profession = "", geschlecht = "", geburtstag = "", alter = "",
             groesse = "", gewicht = "", haarfarbe = "", augenfarbe = "", stand = "", titel = "", wundschwelle = "",
             leReg = "", aspReg = "", aussehen = "", familie = "", stufe = "", bildPfad = "";
+    /** Tarnidentität der Profession (leer, wenn keine). */
+    public String tarnidentitaet = "";
     public int apGesamt, apFrei;
     public boolean magisch, geweiht;
     public final Map<String, Wert> werte = new LinkedHashMap<>();
@@ -160,18 +186,32 @@ public final class SheetData {
         Element prof = child(a, "profession");
         d.profession = text(prof, "text");
         if (d.profession.isEmpty()) d.profession = text(prof, "textkurz");
+        d.tarnidentitaet = text(prof, "tarnidentitaet");
         Element ap = child(a, "ap");
         d.apGesamt = num(text(ap, "gesamt"));
         d.apFrei = num(text(ap, "frei"));
         d.stufe = text(child(a, "stufe41"), "akt");
         d.aussehen = text(child(a, "aussehen"), "text");
         if (d.aussehen.isEmpty()) d.aussehen = joinChildren(child(a, "aussehen"), " ");
-        d.familie = text(child(a, "familie"), "text");
-        if (d.familie.isEmpty()) d.familie = joinChildren(child(a, "familie"), " ");
+        // Familie: jede Zeile (f0 … f5) ist ein eigener Eintrag – untereinander statt zu einer Zeile zusammengezogen
+        // („text“ fasst sie nur mit Leerzeichen zusammen)
+        d.familie = felder(child(a, "familie"), "f", "\n");
+        if (d.familie.isEmpty()) d.familie = text(child(a, "familie"), "text");
         Element notes = child(a, "notizen");
-        if (notes != null) for (Element n : children(notes)) {
-            String t = n.getTextContent().trim();
-            if (!t.isEmpty() && !t.equals("Notizen")) d.notizen.add(t);
+        // Die Notizfelder stehen einzeln als n0 … n11 und zusätzlich zusammengefasst in „text“ – nur einmal nehmen:
+        // die Felder; „text“ nur, wenn es keine Felder gibt. „Notizen“ ist der Vorgabetext eines leeren Feldes.
+        if (notes != null) {
+            boolean felder = false;
+            for (Element n : children(notes)) {
+                if (!n.getNodeName().matches("n\\d+")) continue;
+                felder = true;
+                String t = n.getTextContent().trim();
+                if (!t.isEmpty() && !t.equals("Notizen")) d.notizen.add(t);
+            }
+            if (!felder) {
+                String t = text(notes, "text");
+                if (!t.isEmpty() && !t.equals("Notizen")) d.notizen.add(t);
+            }
         }
 
         Element eig = child(root, "eigenschaften");
@@ -200,6 +240,7 @@ public final class SheetData {
             x.bezeichner = text(e, "bezeichner");
             x.nachteil = "true".equals(text(e, "istnachteil"));
             x.vorteil = "true".equals(text(e, "istvorteil"));
+            auswahlenLesen(e, x);
             d.vorteile.add(x);
         }
         Element sfs = child(root, "sonderfertigkeiten");
@@ -230,6 +271,8 @@ public final class SheetData {
             x.vollName = text(e, "nameausfuehrlich");
             if (x.vollName.isEmpty()) x.vollName = x.name;
             x.bereich = text(e, "bereich");
+            x.bezeichner = text(e, "bezeichner");
+            auswahlenLesen(e, x);
             d.sf.add(x);
         }
 
@@ -478,6 +521,17 @@ public final class SheetData {
             if (!t.isEmpty()) return t;
         }
         return "";
+    }
+
+    /** Nicht leere Felder „präfix0“, „präfix1“ … eines Elements, mit sep verbunden; leer, wenn keine. */
+    static String felder(Element p, String praefix, String sep) {
+        List<String> l = new ArrayList<>();
+        if (p != null) for (Element e : children(p)) {
+            if (!e.getNodeName().matches(java.util.regex.Pattern.quote(praefix) + "\\d+")) continue;
+            String t = e.getTextContent().trim();
+            if (!t.isEmpty()) l.add(t);
+        }
+        return String.join(sep, l);
     }
 
     static String joinChildren(Element p, String sep) {

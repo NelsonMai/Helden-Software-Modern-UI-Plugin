@@ -30,6 +30,11 @@ final class AllgemeinLayout {
     /** Beschreibungen der Vor-/Nachteile und SF (vom Plugin gesetzt). */
     static TooltipDB db;
 
+    /** Eigene Tooltip-Texte unter den Einträgen zeigen (Knopf „Eigene Notizen“ neben „Info“; vom Plugin gespeichert). */
+    static boolean notizenAn = true;
+    /** Speichert eine Einstellung des Plugins (vom Plugin gesetzt). */
+    static java.util.function.BiConsumer<String, String> speichern;
+
     static void pruefen(JComponent c, boolean modern) {
         Object o = c.getClientProperty(MARKE);
         Zustand z = o instanceof Zustand ? (Zustand) o : null;
@@ -362,6 +367,8 @@ final class AllgemeinLayout {
     private static String stand(Daten d, HeroData h) {
         StringBuilder sb = new StringBuilder();
         sb.append(h == null ? "" : h.name + h.ap + "/" + h.freieAp + h.nachteile.size() + "/" + h.eig.get("SO") + h.gilde + "/" + h.titel + "/" + h.stand + "/" + h.tarnidentitaet).append('|').append(Theme.current());
+        // eigene Tooltip-Texte stehen unter den Einträgen – nach dem Bearbeiten neu aufbauen
+        sb.append("|eigen").append(db == null ? 0 : db.userStand());
         for (Map.Entry<String, JTextField> e : d.felder.entrySet()) sb.append('|').append(e.getKey()).append('=').append(e.getValue().getText());
         sb.append('|').append(zeilen(d.vorNach)).append('|').append(zeilen(d.sf));
         for (AbstractButton b : new AbstractButton[]{d.senken, d.hinzufuegen}) sb.append(b != null && b.isEnabled() ? '1' : '0');
@@ -457,6 +464,19 @@ final class AllgemeinLayout {
                 InventarLayout.eigen(info);
                 links.add(info);
             }
+            // eigene Tooltip-Texte unter den Einträgen ein-/ausblenden (gilt für alle Helden, wird gemerkt)
+            JCheckBox notizen = new JCheckBox("Eigene Notizen", notizenAn);
+            notizen.setOpaque(false);
+            notizen.setFocusable(false);
+            TooltipHook.infoTip(notizen, "<html>Zeigt oder versteckt die <b>eigenen Tooltip-Texte</b> unter den Vor-/Nachteilen "
+                    + "und Sonderfertigkeiten. Die Texte bleiben erhalten; im Tooltip und in der Druckvorschau stehen sie weiterhin.</html>");
+            notizen.addActionListener(e -> {
+                notizenAn = notizen.isSelected();
+                if (speichern != null) speichern.accept("allgemein.eigeneNotizen", String.valueOf(notizenAn));
+                filtern();
+            });
+            InventarLayout.eigen(notizen);
+            links.add(notizen);
             p.add(links, BorderLayout.WEST);
             return p;
         }
@@ -602,7 +622,7 @@ final class AllgemeinLayout {
             inhalt.removeAll();
             int n = 0;
             for (String s : eintraege) {
-                String b = beschreibung(s), eigen = eigeneNotiz(s);
+                String b = beschreibung(s), eigen = notizenAn ? eigeneNotiz(s) : "";
                 if (!q.isEmpty() && !(s + " " + b + " " + eigen).toLowerCase(Locale.GERMAN).contains(q)) continue;
                 inhalt.add(eintrag(s, b, eigen, n++, info));
             }

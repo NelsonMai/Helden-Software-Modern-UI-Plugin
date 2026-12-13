@@ -116,8 +116,9 @@ public final class ModernSheet implements Pageable, Printable {
     }
 
     private void header() {
-        final String sub = join(" · ", d.rasse, d.kultur, d.profession);
-        // Rasse · Kultur · Profession wird umbrochen statt abgeschnitten
+        final String sub = join(" · ", d.rasse, d.kultur, d.profession,
+                d.tarnidentitaet.isEmpty() ? "" : "Tarnidentität: " + d.tarnidentitaet);
+        // Rasse · Kultur · Profession (· Tarnidentität) wird umbrochen statt abgeschnitten
         final List<String> subLines = wrap(sub, F.reg(9.5f), W - 2 * M - 120);
         if (subLines.isEmpty()) subLines.add("");
         final List<String> nameLines = wrap(d.name, F.bold(21), W - 2 * M - 120);
@@ -709,22 +710,33 @@ public final class ModernSheet implements Pageable, Printable {
         if (!d.ringenAt.isEmpty()) items.add(new String[]{"Ringen", "AT " + d.ringenAt + " · PA " + d.ringenPa + " · TP " + d.ringenTp});
         if (!d.gsInklBe.isEmpty()) items.add(new String[]{"GS inkl. BE", d.gsInklBe});
         if (items.isEmpty()) return;
-        space(4);
-        atomic(24, (g, x, yy, w, h) -> {
+        // gehört zum Kasten „Initiative im Kampf“ darüber – nur ein schmaler Spalt. Die schmale Zeile darf den Rand
+        // über der Fußzeile mitnutzen (bis kurz vor die Linie), statt allein auf die nächste Seite zu rutschen.
+        space(1.5f);
+        final float hoehe = 21;
+        if (y > M + 1 && y + hoehe > BOTTOM && y + hoehe <= FUSS_LINIE - 2) place(hoehe, (g, x, yy, w, h) -> waffenlosZeichnen(g, x, yy, w, h, items));
+        else atomic(hoehe, (g, x, yy, w, h) -> waffenlosZeichnen(g, x, yy, w, h, items));
+    }
+
+    /** Höhe der Linie über der Fußzeile. */
+    private static final float FUSS_LINIE = H - M - 3;
+
+    private void waffenlosZeichnen(Graphics2D g, float x, float yy, float w, float h, List<String[]> items) {
+        {
             g.setColor(FILL);
             g.fill(new RoundRectangle2D.Float(x, yy, w, h, 8, 8));
             float cx = x + 10;
             for (String[] it : items) {
                 g.setFont(F.bold(8));
                 g.setColor(INK);
-                g.drawString(it[0], cx, yy + 15);
+                g.drawString(it[0], cx, yy + 13.5f);
                 cx += g.getFontMetrics().stringWidth(it[0]) + 5;
                 g.setFont(F.reg(8));
                 g.setColor(MUTED);
-                g.drawString(it[1], cx, yy + 15);
+                g.drawString(it[1], cx, yy + 13.5f);
                 cx += g.getFontMetrics().stringWidth(it[1]) + 18;
             }
-        });
+        }
     }
 
     private void sonderfertigkeiten() {
@@ -804,6 +816,61 @@ public final class ModernSheet implements Pageable, Printable {
     }
 
     /**
+     * Text unter einem Eintrag, den die Helden-Software aus mehreren Auswahlen zusammenfasst („Ortskenntnis
+     * (Stadtteil/Kleinstadt, Strecke 1)“): je Auswahl ihr Kommentar und ihr eigener Tooltip-Text, mit dem Namen der
+     * Auswahl davor – so bleibt erkennbar, welcher Text zu welcher Ortskenntnis gehört. Ein Text zum ganzen Eintrag steht
+     * ohne Namen davor; steht gar nichts da, die Kurzbeschreibung.
+     */
+    private String notizAuswahlen(SheetData.Eintrag e) {
+        List<String> n = new ArrayList<>();
+        String bez = e.bezeichner.isEmpty() ? e.name.replaceAll("\\s*\\(.*$", "") : e.bezeichner;
+        // Die Helden-Software hängt die Kommentare der Auswahlen zusätzlich als „A, B“ an den Eintrag selbst
+        // (bei Vorteilen) – der steht dann schon je Auswahl da und wird nicht doppelt gezeigt
+        List<String> jeAuswahl = new ArrayList<>();
+        for (SheetData.Auswahl a : e.auswahlen) if (!a.kommentar.trim().isEmpty()) jeAuswahl.add(a.kommentar.trim());
+        // (auch mit leeren Stellen: „Begabung Adlerauge, “) – bleibt nach dem Herausnehmen nur Trennzeichen übrig, war
+        // es nur diese Zusammenfassung
+        String direkt = e.kommentar.trim(), rest = direkt;
+        for (String k : jeAuswahl) rest = rest.replace(k, "");
+        if (opt.kommentare && !rest.replaceAll("[,;\\s]", "").isEmpty()) n.add(direkt);
+        if (opt.eigeneNotizen) {
+            String own = eigenerText(e.vollName);
+            if (own.isEmpty()) own = eigenerText(bez);
+            if (!own.isEmpty() && !n.contains(own)) n.add(own);
+        }
+        for (SheetData.Auswahl a : e.auswahlen) {
+            List<String> t = new ArrayList<>();
+            if (opt.kommentare && !a.kommentar.trim().isEmpty()) t.add(a.kommentar.trim());
+            if (opt.eigeneNotizen) {
+                // so wie die Helden-Software die Auswahl einzeln zeigt: „Ortskenntnis (Stadtteil/Kleinstadt)“ bzw.
+                // „Begabung für [Talent] Speere“
+                String own = eigenerText(bez + " (" + a.name + ")");
+                if (own.isEmpty()) own = eigenerText(bez + " " + a.name);
+                // mit Stufe dahinter („Vorurteile gegen Orks 5“) – die steht nicht in der Auswahl
+                if (own.isEmpty() && db != null) {
+                    String mitStufe = db.userTextMitStufe(bez + " " + a.name);
+                    if (mitStufe != null) own = mitStufe.trim();
+                }
+                if (!own.isEmpty() && !t.contains(own)) t.add(own);
+            }
+            if (!t.isEmpty()) n.add(a.name + ": " + String.join(" · ", t));
+        }
+        if (n.isEmpty() && opt.beschreibungen) {
+            String desc = grundBeschreibung(bez);
+            if (desc.isEmpty()) desc = grundBeschreibung(e.name);
+            if (!desc.isEmpty()) n.add(desc);
+        }
+        return String.join("\n", n);
+    }
+
+    /** Eigener Tooltip-Text genau zu diesem Namen (ohne Rückgriff auf allgemeine Einträge); leer, wenn keiner. */
+    private String eigenerText(String name) {
+        if (db == null || name == null || name.trim().isEmpty()) return "";
+        String own = db.getUserText(name.trim());
+        return own == null ? "" : own.trim();
+    }
+
+    /**
      * true, wenn unter dem Eintrag eine Linie „Notiz“ zum Schreiben stehen soll: Notizfelder sind eingeschaltet und
      * beim Eintrag wird weder ein Kommentar noch ein eigener Text gezeigt.
      */
@@ -824,8 +891,9 @@ public final class ModernSheet implements Pageable, Printable {
      */
     private List<ColItem> entryItems(final SheetData.Eintrag e, float colW) {
         final String name = e.name;
-        String desc = notiz(e.kommentar, null, e.vollName.isEmpty() ? e.name : e.vollName,
-                grundBeschreibung(e.name).isEmpty() && !e.vollName.isEmpty() ? e.vollName : e.name);
+        String desc = e.auswahlen.size() > 1 ? notizAuswahlen(e)
+                : notiz(e.kommentar, null, e.vollName.isEmpty() ? e.name : e.vollName,
+                        grundBeschreibung(e.name).isEmpty() && !e.vollName.isEmpty() ? e.vollName : e.name);
         List<String> alle = desc.isEmpty() ? Collections.<String>emptyList() : wrap(desc, F.reg(7), colW - 10);
         List<ColItem> out = new ArrayList<>();
         out.add(entryItem(name, colW, alle.subList(0, Math.min(BLOCK_ZEILEN, alle.size()))));
@@ -2136,7 +2204,7 @@ public final class ModernSheet implements Pageable, Printable {
         g.setColor(MUTED);
         float fy = H - M + 6;
         g.setColor(LINE);
-        g.draw(new Line2D.Float(M, fy - 9, W - M, fy - 9));
+        g.draw(new Line2D.Float(M, FUSS_LINIE, W - M, FUSS_LINIE));
         g.setColor(MUTED);
         g.drawString((d.name.isEmpty() ? "" : d.name + "  ·  ") + "Heldenbogen  ·  " + datum, M, fy);
         right(g, "Seite " + (index + 1) + " / " + pages.size(), W - M, fy);

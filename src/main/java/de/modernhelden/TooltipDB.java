@@ -113,8 +113,32 @@ public final class TooltipDB {
 
     public synchronized String getUserText(String key) { return userTexts.get(key); }
 
+    /**
+     * Zuletzt gezeigter Eintrag – für „Tooltip-Text des zuletzt gezeigten Eintrags bearbeiten“ (Strg+Umschalt+T).
+     * Hier statt nur im Tooltip-Hook, weil eigene Ansichten (z. B. die Kompaktansicht) ihre Tooltips selbst zeigen.
+     */
+    private volatile Match zuletzt;
+
+    public void merke(Match m) { if (m != null) zuletzt = m; }
+
+    public Match zuletzt() { return zuletzt; }
+
+    /** Zählt jede Änderung der eigenen Texte – Ansichten, die sie zeigen, bauen sich bei neuem Stand neu auf. */
+    private int userStand;
+
+    public synchronized int userStand() { return userStand; }
+
+    /** Eigener Text zu „name“ mit angehängter Stufe („name 5“, „name: 5“); null, wenn keiner. */
+    public synchronized String userTextMitStufe(String name) {
+        for (Map.Entry<String, String> e : userTexts.entrySet())
+            if (e.getKey().length() > name.length() && e.getKey().regionMatches(true, 0, name, 0, name.length())
+                    && e.getKey().substring(name.length()).matches(":?\\s*[-+]?\\d+")) return e.getValue();
+        return null;
+    }
+
     public synchronized void setUserText(String key, String text) throws IOException {
         if (text == null || text.trim().isEmpty()) userTexts.remove(key); else userTexts.put(key, text.trim());
+        userStand++;
         cache.clear();
         if (userFile == null) return;
         File dir = userFile.getParentFile();
@@ -248,6 +272,7 @@ public final class TooltipDB {
      */
     public String html(Match m, Map<String, String> extra, java.util.List<String[]> verlauf) {
         if (m == null) return null;
+        merke(m);
         StringBuilder sb = new StringBuilder("<html><div style='width:330px;padding:2px'>");
         sb.append("<b style='font-size:110%'>").append(esc(m.shown)).append("</b>");
         Entry e = m.entry;

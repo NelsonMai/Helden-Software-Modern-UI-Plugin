@@ -672,6 +672,24 @@ public final class PrintPreviewPanel extends JPanel {
         rebuild();
     }
 
+    /** Ist in der Vorschau „Modern“ gewählt? */
+    public boolean istModern() { return modern.isSelected(); }
+
+    /**
+     * Druckt den modernen Bogen des gewählten Helden – auch wenn die Vorschau gerade nicht angezeigt wird
+     * („Datei → Held drucken …“ in den modernen Designs).
+     */
+    public void druckeModern() {
+        if (!modern.isSelected()) return;
+        if (dirty || sheet == null) { dirty = true; refresh(); }
+        if (sheet == null) {
+            JOptionPane.showMessageDialog(SwingUtilities.getWindowAncestor(this) != null ? this : null,
+                    "Kein Held ausgewählt.", "Drucken", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        doPrint();
+    }
+
     private void doPrint() {
         if (sheet == null) return;
         try {

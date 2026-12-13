@@ -67,6 +67,8 @@ public class ModernHeldenPlugin implements HeldenXMLDatenPlugin3 {
         baseDir = new File(pfad != null && !pfad.isEmpty() ? pfad : System.getProperty("user.home"), "modern-ui");
         db.setUserFile(new File(baseDir, "eigene-tooltips.tsv"));
         hook.setEnabled(!"false".equals(props.get("tooltips")));
+        AllgemeinLayout.notizenAn = !"false".equals(props.get("allgemein.eigeneNotizen"));
+        AllgemeinLayout.speichern = this::saveProp;
         hook.install(this::editLastHovered);
         hook.setDruckDaten(() -> {
             Document doc = heldDaten();
@@ -317,6 +319,10 @@ public class ModernHeldenPlugin implements HeldenXMLDatenPlugin3 {
             if (comp == printPanel) return;
             tabs.setComponentAt(idx, printPanel);
             if (comp instanceof JComponent) printPanel.setOriginal((JComponent) comp);
+            // „Datei → Held drucken …“, Strg+P und das Drucker-Symbol drucken den Bogen, der in der Druckvorschau gewählt
+            // ist (sonst käme dort immer der alte Bogen der Helden-Software) – wie die Vorschau selbst in jedem Design
+            final PrintPreviewPanel pp = printPanel;
+            DruckUmleitung.installieren(frame, pp::istModern, pp::druckeModern);
         } catch (RuntimeException e) {
             e.printStackTrace();
         }

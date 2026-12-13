@@ -88,6 +88,7 @@ public final class TooltipHook implements AWTEventListener {
         // Gegenstände nicht mit gleichnamigen Talenten/SF verknüpfen (z. B. Parierwaffe „Linkhand“)
         TooltipDB.Match m = new TooltipDB.Match(name, null, name);
         lastMatch = m;
+        db.merke(m);
         pendingKey = key;
         pendingComp = l;
         pendingHtml = db.html(m, x);
@@ -117,6 +118,7 @@ public final class TooltipHook implements AWTEventListener {
         InventarInfo.werte(sd, g, x);
         TooltipDB.Match m = new TooltipDB.Match(g.name, null, g.name);   // nicht mit gleichnamigen SF verknüpfen
         lastMatch = m;
+        db.merke(m);
         pendingKey = key;
         pendingComp = t;
         pendingHtml = db.html(m, x);
@@ -158,7 +160,8 @@ public final class TooltipHook implements AWTEventListener {
         if (c instanceof Container) for (Component k : ((Container) c).getComponents()) infoTips(k);
     }
     public boolean isEnabled() { return enabled; }
-    public TooltipDB.Match getLastMatch() { return lastMatch; }
+    /** Zuletzt gezeigter Eintrag – auch aus eigenen Ansichten, die ihre Tooltips selbst zeigen (siehe TooltipDB). */
+    public TooltipDB.Match getLastMatch() { TooltipDB.Match z = db.zuletzt(); return z != null ? z : lastMatch; }
 
     private Runnable editAction;
 
@@ -229,6 +232,7 @@ public final class TooltipHook implements AWTEventListener {
                 TooltipDB.Match m = db.find((String) f);
                 if (m == null || editAction == null) return;
                 lastMatch = m;
+                db.merke(m);
                 hide();
                 SwingUtilities.invokeLater(editAction);
                 return;
@@ -257,6 +261,7 @@ public final class TooltipHook implements AWTEventListener {
         log(c, "Doppelklick: " + text + (belegt != null ? " [belegt: " + belegt + "]" : ""), m);
         if (m == null || belegt != null || editAction == null) return;
         lastMatch = m;
+        db.merke(m);
         hide();
         SwingUtilities.invokeLater(editAction);
     }
@@ -394,6 +399,7 @@ public final class TooltipHook implements AWTEventListener {
         if (m == null && c.getClientProperty(TABELLEN_TIP) != null) { schlichterTip(c, e); return; }
         if (m == null) { hide(); return; }
         lastMatch = m;
+        db.merke(m);
         String key = festerSchluessel != null ? festerSchluessel : System.identityHashCode(c) + "|" + m.shown;
         if (key.equals(shownKey)) return;           // Tooltip steht bereits
         if (popup != null) hidePopupOnly();
