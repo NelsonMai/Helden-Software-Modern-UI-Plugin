@@ -1,5 +1,20 @@
 # Modern-UI für die Helden-Software (DSA 4.1)
 
+## Installation
+
+1. Helden-Software beenden.
+2. `ModernUI-Plugin.jar` aus den [Releases](../../releases) herunterladen.
+3. In den Plugin-Ordner kopieren: Windows `C:\Users\<Name>\helden\plugins\`, macOS `/Users/<Name>/helden/plugins/`,
+   Linux `~/helden/plugins/`.
+4. Helden-Software starten.
+
+Deinstallation: JAR löschen – die Helden-Software sieht danach aus wie vorher.
+
+**Updates:** automatisch über *Einstellungen → Updater → Automatisch Updaten* oder von Hand über
+*Erweiterungen → Modern-UI → Nach Updates suchen …*.
+
+## Überblick
+
 Ein Plugin für die [Helden-Software](https://www.helden-software.de/): moderne Oberfläche, übersichtliches
 Inventar und Ausrüstung, Tooltips, ein Verlauf zum Rückgängigmachen und ein neuer Heldenbogen. Es nutzt nur die
 offizielle Plugin-Schnittstelle, verändert keine Heldendateien und lässt sich jederzeit auf das Original-Design
@@ -104,19 +119,6 @@ Charakterbeschreibung auf; *Original* zeigt die bisherige Druckvorschau.
 | ![Heldenbogen mit Talenten nach Gruppen](docs/bilder/bogen-talente.png) | ![Magie-Seite mit Astralenergie und Zauberübersicht](docs/bilder/bogen-magie.png) |
 | **Inventar, Geldbörse und Notizen** | |
 | ![Inventar, Geldbörse und Notizseite mit Portrait](docs/bilder/bogen-inventar-notizen.png) | |
-
-## Installation
-
-1. Helden-Software beenden.
-2. `ModernUI-Plugin.jar` aus den [Releases](../../releases) herunterladen.
-3. In den Plugin-Ordner kopieren: Windows `C:\Users\<Name>\helden\plugins\`, macOS `/Users/<Name>/helden/plugins/`,
-   Linux `~/helden/plugins/`.
-4. Helden-Software starten.
-
-Deinstallation: JAR löschen – die Helden-Software sieht danach aus wie vorher.
-
-**Updates:** automatisch über *Einstellungen → Updater → Automatisch Updaten* oder von Hand über
-*Erweiterungen → Modern-UI → Nach Updates suchen …*.
 
 ## Bedienung
 
