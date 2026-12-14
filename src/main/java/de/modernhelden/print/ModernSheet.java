@@ -45,6 +45,28 @@ public final class ModernSheet implements Pageable, Printable {
         public String charakterText;
         /** Seitenverhältnis Breite/Höhe des Portrait-Felds; 0 = wie das Bild (ohne Bild 3:4) */
         public double portraitVerhaeltnis = 0;
+        /**
+         * Abschnitte, die auf einer neuen Seite beginnen sollen (Schlüssel aus {@link #ABSCHNITTE}): kampf,
+         * sonderfertigkeiten, vorteile, talente, inventar, notizen.
+         */
+        public java.util.Set<String> neueSeite = new java.util.HashSet<>();
+        /** Seite „Begleiter“ am Ende (Tiere, Reittiere, Vertraute aus dem Inventar). */
+        public boolean begleiter = true;
+    }
+
+    /** Abschnitte, die auf Wunsch auf einer neuen Seite beginnen: {Schlüssel, Anzeigename}. Magie tut das immer. */
+    public static final String[][] ABSCHNITTE = {
+            {"kampf", "Kampf"},
+            {"sonderfertigkeiten", "Sonderfertigkeiten"},
+            {"vorteile", "Vor- und Nachteile"},
+            {"talente", "Talente"},
+            {"inventar", "Inventar"},
+            {"notizen", "Notizen"},
+    };
+
+    /** Beginnt eine neue Seite, wenn der Abschnitt das so eingestellt hat und die Seite nicht ohnehin leer ist. */
+    private void umbruch(String abschnitt) {
+        if (opt.neueSeite.contains(abschnitt) && y > M + 1) newPage();
     }
 
     /** Breite des Portrait-Felds zur Höhe: gewähltes Format, sonst das des Bildes (begrenzt auf sinnvolle Werte). */
@@ -111,6 +133,8 @@ public final class ModernSheet implements Pageable, Printable {
         if (opt.notizseite) notizen();
         // Magie zuletzt: sie beginnt auf eigener Seite – vorher würde sie hinter den Talenten Platz verschenken
         magieSeite();
+        // Begleiter ganz am Ende, auf eigener Seite
+        if (opt.begleiter) begleiterSeite();
         // keine leere Seite am Ende
         if (pages.size() > 1 && pages.get(pages.size() - 1).isEmpty()) pages.remove(pages.size() - 1);
     }
@@ -373,6 +397,7 @@ public final class ModernSheet implements Pageable, Printable {
     }
 
     private void kampf() {
+        umbruch("kampf");
         heading("Kampf", 60);
         if (!d.nahkampf.isEmpty()) {
             List<String[]> r = new ArrayList<>();
@@ -741,6 +766,7 @@ public final class ModernSheet implements Pageable, Printable {
 
     private void sonderfertigkeiten() {
         if (d.sf.isEmpty()) return;
+        umbruch("sonderfertigkeiten");
         List<ColItem> items = new ArrayList<>();
         float colW = colWidth();
         for (SheetData.Eintrag e : d.sf) items.addAll(entryItems(e, colW));
@@ -751,6 +777,7 @@ public final class ModernSheet implements Pageable, Printable {
 
     private void vorteile() {
         if (d.vorteile.isEmpty()) return;
+        umbruch("vorteile");
         boolean vor = false, nach = false;
         for (SheetData.Eintrag e : d.vorteile) { if (e.nachteil) nach = true; else vor = true; }
         // nur eine Art vorhanden: keine leere Spalte mit Überschrift, sondern beide Spalten nutzen
@@ -944,6 +971,7 @@ public final class ModernSheet implements Pageable, Printable {
         boolean irgendein = false;
         for (SheetData.Talent t : d.talente) if (!t.meta || opt.metatalente) { irgendein = true; break; }
         if (!irgendein) return;
+        umbruch("talente");
         heading("Talente", 40);
         final Set<Plakette> benutzt = EnumSet.noneOf(Plakette.class);
         Map<String, List<SheetData.Talent>> groups = new LinkedHashMap<>();
@@ -1515,15 +1543,254 @@ public final class ModernSheet implements Pageable, Printable {
         }
     }
 
+    // ================================================================== Begleiter
+
+    /** Höchstens so viele Begleiter stehen auf einer Seite; die Seite wird mit ihnen ganz gefüllt. */
+    private static final int BEGLEITER_PRO_SEITE = 3;
+
+    private void begleiterSeite() {
+        if (d.begleiter.isEmpty()) return;
+        if (y > M + 1) newPage();
+        heading(d.begleiter.size() == 1 ? "Begleiter" : "Begleiter (" + d.begleiter.size() + ")", 0);
+        final float ABST = 16;
+        List<BegleiterBlock> alle = new ArrayList<>();
+        for (SheetData.Begleiter b : d.begleiter) alle.add(new BegleiterBlock(b));
+        int i = 0;
+        boolean ersteSeite = true;
+        while (i < alle.size()) {
+            float start = (ersteSeite ? y : M) + 2, platz = BOTTOM - start;
+            // so viele ganze Begleiter wie passen, höchstens drei
+            List<BegleiterBlock> seite = new ArrayList<>();
+            float summe = 0;
+            while (i < alle.size() && seite.size() < BEGLEITER_PRO_SEITE) {
+                float h = alle.get(i).hoehe + (seite.isEmpty() ? 0 : ABST);
+                if (!seite.isEmpty() && summe + h > platz) break;
+                seite.add(alle.get(i++));
+                summe += h;
+            }
+            float rest = Math.max(0, platz - summe), extra = rest / seite.size(), abst = ABST;
+            if (opt.notizseite) {
+                // freien Platz als zusätzliche Notizlinien gleichmäßig verteilen
+                for (BegleiterBlock blk : seite) blk.extra = (float) Math.floor(extra);
+            } else if (seite.size() > 1) {
+                abst = ABST + rest / (seite.size() - 1);
+            }
+            if (!ersteSeite) newPage();
+            space(2);
+            for (int k = 0; k < seite.size(); k++) {
+                BegleiterBlock blk = seite.get(k);
+                if (k > 0) space(abst);
+                if (y + blk.hoehe + blk.extra > BOTTOM) blk.extra = Math.max(0, BOTTOM - y - blk.hoehe);
+                place(blk.hoehe + blk.extra, blk::zeichnen);
+            }
+            ersteSeite = false;
+        }
+    }
+
+    /** Ein Begleiter im Stil des übrigen Bogens; Höhe vorab berechnet, damit er nie geteilt wird. */
+    private final class BegleiterBlock {
+        final SheetData.Begleiter b;
+        final String unter;
+        final int proZeile = 12;
+        final List<List<String[]>> reihen = new ArrayList<>();
+        /** Zeilen der Listen: {Beschriftung oder "", Text}. */
+        final List<String[]> listen = new ArrayList<>();
+        static final float KOPF = 20, KACHEL = 40, KACHEL_ABST = 5, T_KOPF = 14, T_ZEILE = 13.5f,
+                LISTE = 10.5f, LABEL = 86, NOTIZ = 20;
+        final float hoehe;
+        /** zusätzliche Höhe für Notizlinien, damit die Seite gefüllt wird */
+        float extra;
+
+        BegleiterBlock(SheetData.Begleiter b) {
+            this.b = b;
+            String art = b.grundlage;
+            if (!b.gattung.isEmpty() && !art.contains(b.gattung)) art = join(" · ", art, b.gattung);
+            if (!b.familie.isEmpty() && !art.contains(b.familie)) art = join(" · ", art, b.familie);
+            unter = join("   ·   ", art, b.groesse.isEmpty() ? "" : "Größe " + b.groesse, b.ini.isEmpty() ? "" : "INI " + b.ini);
+            // Reihen nach Plätzen füllen; die Geschwindigkeit belegt zwei Plätze
+            List<String[]> reihe = new ArrayList<>();
+            int belegt = 0;
+            for (String[] k : b.werte) {
+                int n = breite(k);
+                if (belegt + n > proZeile) { reihen.add(reihe); reihe = new ArrayList<>(); belegt = 0; }
+                reihe.add(k);
+                belegt += n;
+            }
+            if (!reihe.isEmpty()) reihen.add(reihe);
+            float breite = W - 2 * M;
+            String[][] l = {{"Vorteile", liste(b.vorteile)}, {"Nachteile", liste(b.nachteile)},
+                    {"Sonderfertigkeiten", liste(b.sf)}, {"Talente", liste(b.talente)}};
+            for (String[] x : l) {
+                if (x[1].isEmpty()) continue;
+                List<String> z = wrap(x[1], F.reg(8), breite - LABEL);
+                for (int i = 0; i < z.size(); i++) listen.add(new String[]{i == 0 ? x[0] : "", z.get(i)});
+            }
+            float h = KOPF + reihen.size() * (KACHEL + KACHEL_ABST);
+            if (!b.angriffe.isEmpty()) h += 3 + T_KOPF + b.angriffe.size() * T_ZEILE;
+            if (!listen.isEmpty()) h += 7 + listen.size() * LISTE;
+            if (opt.notizseite) h += 4 + NOTIZ;
+            // nie höher als eine Seite (auch unter der Überschrift „Begleiter“): überzählige Listenzeilen weglassen
+            float max = BOTTOM - M - 30;
+            if (h > max && !listen.isEmpty()) {
+                while (h > max && listen.size() > 1) { listen.remove(listen.size() - 1); h -= LISTE; }
+                String[] letzte = listen.get(listen.size() - 1);
+                letzte[1] = letzte[1] + " …";
+            }
+            hoehe = h;
+        }
+
+        /** Einträge mit Kommaabstand; Kommentare aus der Helden-Software (nach der Option) in Klammern dahinter. */
+        private String liste(List<String> eintraege) {
+            List<String> t = new ArrayList<>();
+            for (String e : eintraege) {
+                int i = e.indexOf('\u0001');
+                if (i < 0) t.add(e);
+                else t.add(opt.kommentare ? e.substring(0, i) + " (" + e.substring(i + 1) + ")" : e.substring(0, i));
+            }
+            return String.join(", ", t);
+        }
+
+        void zeichnen(Graphics2D g, float x, float yy, float w, float h) {
+            float cy = yy;
+            // Kopf wie eine Abschnittsüberschrift: Name, Art/Größe/INI, Linie bis zum Rand
+            g.setColor(ACCENT);
+            g.fill(new Rectangle2D.Float(x, cy + 3, 3, 12));
+            g.setFont(F.bold(10.5f));
+            g.setColor(INK);
+            // sehr lange Namen kürzen, damit Art/Größe/INI noch daneben passen
+            String name = fit(g, b.name, unter.isEmpty() ? w - 8 : w * .62f);
+            g.drawString(name, x + 8, cy + 13);
+            float tx = x + 8 + g.getFontMetrics().stringWidth(name) + 10;
+            g.setFont(F.reg(7.4f));
+            g.setColor(MUTED);
+            String u = fit(g, unter, x + w - tx - 40);
+            g.drawString(u, tx, cy + 13);
+            float lx = tx + (u.isEmpty() ? 0 : g.getFontMetrics().stringWidth(u) + 8);
+            g.setColor(LINE);
+            if (lx < x + w) g.draw(new Line2D.Float(lx, cy + 10, x + w, cy + 10));
+            cy += KOPF;
+            // Werte als Kacheln wie bei den Basiswerten
+            for (List<String[]> r : reihen) {
+                float gap = 5, tw = (w - gap * (proZeile - 1)) / proZeile;
+                int platz = 0;
+                for (String[] k : r) {
+                    int n = breite(k);
+                    // doppelte Kachel: volle Unterschrift, der Wert bekommt mehr Raum
+                    String unterschrift = n > 1 ? (k.length > 2 ? langName(k[2]) : "") : kurzName(k.length > 2 ? k[2] : "");
+                    tile(g, x + platz * (tw + gap), cy, n * tw + (n - 1) * gap, KACHEL, k[0], k[1], unterschrift, false);
+                    platz += n;
+                }
+                cy += KACHEL + KACHEL_ABST;
+            }
+            // Angriffe als Tabelle wie im Kampfteil
+            if (!b.angriffe.isEmpty()) {
+                cy += 3;
+                float[] sp = {.34f, .10f, .10f, .14f, .32f};
+                int[] al = {0, 1, 1, 1, 0};
+                String[] kopf = {"Angriff", "AT", "PA", "TP", "Distanzklasse"};
+                g.setColor(ACCENT_SOFT);
+                g.fill(new RoundRectangle2D.Float(x, cy, w, T_KOPF, 6, 6));
+                g.setFont(F.bold(6.5f));
+                g.setColor(ACCENT.darker());
+                float cx = x;
+                for (int i = 0; i < kopf.length; i++) { cell(g, kopf[i].toUpperCase(Locale.GERMAN), cx, sp[i] * w, cy + 9.8f, al[i]); cx += sp[i] * w; }
+                cy += T_KOPF;
+                int z = 0;
+                for (String[] a : b.angriffe) {
+                    if (z++ % 2 == 1) { g.setColor(FILL); g.fill(new Rectangle2D.Float(x, cy, w, T_ZEILE)); }
+                    String[] werte = {a[0], a[1], a[2], a[3], distanz(a[4])};
+                    cx = x;
+                    for (int i = 0; i < werte.length; i++) {
+                        g.setFont(i == 0 ? F.bold(8) : F.reg(8));
+                        g.setColor(i == 0 ? INK : new Color(0x444444));
+                        cell(g, werte[i], cx, sp[i] * w, cy + T_ZEILE - 4, al[i]);
+                        cx += sp[i] * w;
+                    }
+                    cy += T_ZEILE;
+                }
+            }
+            // Vorteile, Nachteile, Sonderfertigkeiten, Talente
+            if (!listen.isEmpty()) {
+                cy += 7;
+                for (String[] zl : listen) {
+                    if (!zl[0].isEmpty()) {
+                        g.setFont(F.bold(6.8f));
+                        g.setColor(MUTED);
+                        g.drawString(zl[0].toUpperCase(Locale.GERMAN), x + 4, cy + 8);
+                    }
+                    g.setFont(F.reg(8));
+                    g.setColor(INK);
+                    g.drawString(zl[1], x + LABEL, cy + 8);
+                    cy += LISTE;
+                }
+            }
+            // zum Mitschreiben
+            if (opt.notizseite) {
+                cy += 4;
+                g.setFont(F.bold(6.8f));
+                g.setColor(MUTED);
+                g.drawString("LE", x + 4, cy + 13);
+                g.drawString("AU", x + w * .16f, cy + 13);
+                g.drawString("NOTIZEN", x + w * .32f, cy + 13);
+                g.setColor(LINE);
+                g.draw(new Line2D.Float(x + 18, cy + 15, x + w * .13f, cy + 15));
+                g.draw(new Line2D.Float(x + w * .16f + 14, cy + 15, x + w * .29f, cy + 15));
+                g.draw(new Line2D.Float(x + w * .32f + 36, cy + 15, x + w, cy + 15));
+                // weitere Notizlinien im zusätzlichen Platz
+                for (float ly = cy + 15 + 17; ly <= yy + h - 1; ly += 17)
+                    g.draw(new Line2D.Float(x + 4, ly, x + w, ly));
+            }
+        }
+    }
+
+    /**
+     * Plätze einer Begleiter-Kachel: zwei nur dort, wo der Wert in einer Kachel nicht in voller Größe Platz hätte
+     * (z. B. die Geschwindigkeit „1,5 / 11 / 13“ beim Pferd).
+     */
+    private int breite(String[] k) {
+        float tw = (W - 2 * M - 5 * 11) / 12f;
+        return mg.getFontMetrics(F.bold(14)).stringWidth(k[1]) > tw - 6 ? 2 : 1;
+    }
+
+    private static String langName(String n) { return "Geschwindigk.".equals(n) ? "Geschwindigkeit" : n; }
+
+    /** Kurze Kachel-Unterschriften für die schmalen Begleiter-Kacheln. */
+    private static String kurzName(String n) {
+        switch (n) {
+            case "Lebensenergie": return "Leben";
+            case "Rüstungsschutz": return "Rüstung";
+            case "Magieresistenz": return "Magieres.";
+            case "Geschwindigkeit": case "Geschwindigk.": return "Geschw.";
+            case "Fingerfertigkeit": return "Fingerfert.";
+            case "Gefahrenwert": return "Gefahr";
+            default: return n;
+        }
+    }
+
+    /** Distanzklassen der Helden-Software ausgeschrieben (H, N, S, P). */
+    private static String distanz(String dk) {
+        switch (dk.trim()) {
+            case "H": return "Handgemenge";
+            case "N": return "Nahkampf";
+            case "S": return "Stangenwaffe";
+            case "P": return "Pike";
+            default: return dk;
+        }
+    }
+
     private void inventar() {
+        umbruch("inventar");
         space(4);
         heading("Inventar", 40);
         List<ColItem> items = new ArrayList<>();
         int i = 0;
         final float invColW = colWidth();
         double unzenVorab = 0;
-        for (SheetData.Gegenstand gg : d.inventar) unzenVorab += gg.unzen;
+        // Begleiter (Tiere, Reittiere, Vertraute) trägt der Held nicht: nie im Gesamtgewicht; in der Liste nur, wenn
+        // die Begleiter-Seite ausgeschaltet ist (dann ohne Gewicht, als „Begleiter“ gekennzeichnet)
+        for (SheetData.Gegenstand gg : d.inventar) if (!gg.begleiter) unzenVorab += gg.unzen;
         for (final SheetData.Gegenstand gg : d.inventar) {
+            if (gg.begleiter && opt.begleiter) continue;
             final boolean zebra = (i++ % 2) == 1;
             // lange Namen umbrechen; Anzahl, Gewicht und „angelegt“ bleiben auf der ersten Zeile
             final List<String> nl = wrap(gg.name, F.reg(8), invColW - (gg.angelegt ? 132 : 98));
@@ -1540,7 +1807,7 @@ public final class ModernSheet implements Pageable, Printable {
                 if (gg.angelegt) g.drawString("angelegt", x + w - 126, base);
                 g.setColor(MUTED);
                 right(g, "1".equals(gg.anzahl) ? "" : gg.anzahl + "×", x + w - 66, base);
-                right(g, gg.gewichtStein.isEmpty() ? "" : gg.gewichtStein + " St. (" + gg.gewichtStein + " kg)", x + w - 3, base);
+                right(g, gg.begleiter ? "Begleiter" : gg.gewichtStein.isEmpty() ? "" : gg.gewichtStein + " St. (" + gg.gewichtStein + " kg)", x + w - 3, base);
             }));
         }
         // leere Zeilen zum Eintragen weiterer Gegenstände (gehören zu den Notizfeldern), höchstens 14: Sie füllen
@@ -1640,6 +1907,7 @@ public final class ModernSheet implements Pageable, Printable {
     }
 
     private void notizen() {
+        umbruch("notizen");
         space(8);
         // folgt direkt das Feld für die Charakterbeschreibung, muss es mit der Überschrift auf die Seite passen
         boolean text = !d.aussehen.isEmpty() || !d.familie.isEmpty();
@@ -1898,7 +2166,10 @@ public final class ModernSheet implements Pageable, Printable {
         g.setFont(F.bold(6.8f));
         g.setColor(MUTED);
         center(g, k, x, w, yy + 10);
-        g.setFont(F.bold(primary ? 17 : 14));
+        // lange Werte (z. B. „1,5 / 11 / 13“) verkleinern statt über den Rand laufen zu lassen
+        float gr = primary ? 17 : 14;
+        g.setFont(F.bold(gr));
+        while (gr > 7 && g.getFontMetrics().stringWidth(v) > w - 6) g.setFont(F.bold(gr -= 0.5f));
         g.setColor(INK);
         center(g, v, x, w, yy + (primary ? 30 : 27));
         g.setFont(F.reg(5.4f));

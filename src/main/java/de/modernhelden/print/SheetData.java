@@ -118,6 +118,8 @@ public final class SheetData {
         public String name = "", anzahl = "", gewichtStein = "", art = "";
         public double unzen;
         public boolean angelegt;
+        /** Tier, Reittier oder Vertrauter (steht auf der Begleiter-Seite, nicht im Inventar und nicht im Gewicht) */
+        public boolean begleiter;
         /** Einzelgewicht in Unzen, Preise in Kreuzer (wie in der Helden-Software). */
         public double einzelUnzen;
         public long einzelpreis, gesamtpreis;
@@ -154,6 +156,117 @@ public final class SheetData {
     public final List<Schild> schilde = new ArrayList<>();
     public final List<Ruestung> ruestungen = new ArrayList<>();
     public final List<Gegenstand> inventar = new ArrayList<>();
+    /** Begleiter (Tiere, Reittiere, Vertraute …): Gegenstände der Helden-Software mit Wesen-Daten. */
+    public final List<Begleiter> begleiter = new ArrayList<>();
+
+    public static final class Begleiter {
+        /** Eigener Name („Smolar“), Grundlage („Pferd: Teshkaler“), Gattung, Familie, Größe, Initiative. */
+        public String name = "", grundlage = "", gattung = "", familie = "", groesse = "", ini = "", quelle = "";
+        /** Werte als {Kürzel, Wert, Name}, z. B. {"LE", "65", "Lebensenergie"}. */
+        public final List<String[]> werte = new ArrayList<>();
+        /** Angriffe als {Name, AT, PA, TP, DK}. */
+        public final List<String[]> angriffe = new ArrayList<>();
+        public final List<String> vorteile = new ArrayList<>(), nachteile = new ArrayList<>(), sf = new ArrayList<>(),
+                talente = new ArrayList<>();
+    }
+
+    /** Kürzel und Namen für die Werte eines Wesens (Schlüssel wie in den Druckdaten). */
+    private static final String[][] WESEN_WERTE = {
+            {"mut", "MU", "Mut"}, {"klugheit", "KL", "Klugheit"}, {"intuition", "IN", "Intuition"},
+            {"charisma", "CH", "Charisma"}, {"fingerfertigkeit", "FF", "Fingerfertigk."}, {"gewandtheit", "GE", "Gewandtheit"},
+            {"konstitution", "KO", "Konstitution"}, {"koerperkraft", "KK", "Körperkraft"},
+            {"lebensenergie", "LE", "Lebensenergie"}, {"ausdauer", "AU", "Ausdauer"}, {"astralenergie", "AE", "Astralenergie"},
+            {"karmaenergie", "KE", "Karmaenergie"}, {"magieresistenz", "MR", "Magieresistenz"},
+            {"ruestungsschutz", "RS", "Rüstungsschutz"}, {"geschwindigkeit", "GS", "Geschwindigk."},
+            {"wundschwelle", "WS", "Wundschwelle"}, {"loyalitaet", "LO", "Loyalität"}, {"gefahrenwert", "GW", "Gefahrenwert"},
+            {"faehrtensuche", "FÄ", "Fährtensuche"},
+    };
+
+    /** Zahlen aus den Druckdaten lesbar: „11.0“ → „11“, „1.5“ → „1,5“; anderes unverändert. */
+    private static String lesbar(String v) {
+        v = v.trim();
+        if (v.matches("-?\\d+(\\.\\d+)?")) return fmt(dbl(v));
+        return v;
+    }
+
+    /** Name und Kommentar (falls vorhanden) getrennt durch \u0001; der Bogen entscheidet nach der Option, ob er ihn zeigt. */
+    private static String mitKommentar(String name, Element v) {
+        String k = text(v, "kommentar").trim();
+        return k.isEmpty() || name.contains(k) ? name : name + "\u0001" + k;
+    }
+
+    private static void begleiterLesen(Element ge, Element wesen, SheetData d) {
+        Begleiter b = new Begleiter();
+        b.grundlage = text(ge, "grundlage");
+        b.name = first(ge, "name", "grundlage");
+        if (b.name.equals(b.grundlage)) b.grundlage = "";
+        b.quelle = text(ge, "quelle");
+        // mehrere gleiche Tiere in einem Eintrag (z. B. 2 Hunde): Anzahl vor den Namen
+        int anz = (int) dbl(text(ge, "anzahl"));
+        if (anz > 1) b.name = anz + " × " + b.name;
+        b.gattung = text(wesen, "gattung");
+        b.familie = text(wesen, "familie");
+        b.groesse = text(wesen, "groesse");
+        Element ini = child(wesen, "ini");
+        if (ini != null) {
+            String mul = ini.getAttribute("mul"), w = ini.getAttribute("w"), sum = ini.getAttribute("sum");
+            int su = (int) dbl(sum);
+            b.ini = (mul.isEmpty() ? "1" : mul) + "W" + (w.isEmpty() ? "6" : w) + (su > 0 ? "+" + su : su < 0 ? String.valueOf(su) : "");
+        }
+        // Werte: bekannte Schlüssel in fester Reihenfolge, mehrteilige (GS 2/3, MR 2) zusammengefasst; unbekannte dahinter
+        Element ei = child(wesen, "eigenschaften");
+        java.util.Map<String, String> roh = new java.util.LinkedHashMap<>();
+        if (ei != null) for (Element e : children(ei)) {
+            String v = e.getTextContent().trim();
+            if (!v.isEmpty()) roh.put(e.getNodeName(), v);
+        }
+        java.util.Set<String> genutzt = new java.util.HashSet<>();
+        for (String[] k : WESEN_WERTE) {
+            if (!roh.containsKey(k[0])) continue;
+            List<String> teile = new ArrayList<>();
+            teile.add(lesbar(roh.get(k[0])));
+            genutzt.add(k[0]);
+            for (int i = 2; i <= 5; i++) {
+                String z = roh.get(k[0] + i);
+                if (z == null) continue;
+                teile.add(lesbar(z));
+                genutzt.add(k[0] + i);
+            }
+            b.werte.add(new String[]{k[1], String.join(" / ", teile), k[2]});
+        }
+        for (java.util.Map.Entry<String, String> e : roh.entrySet()) {
+            if (genutzt.contains(e.getKey())) continue;
+            String k = e.getKey().replace("ae", "ä").replace("oe", "ö").replace("ue", "ü");
+            String n = k.substring(0, 1).toUpperCase(Locale.GERMAN) + k.substring(1);
+            b.werte.add(new String[]{n.length() > 4 ? n.substring(0, 3).toUpperCase(Locale.GERMAN) : n.toUpperCase(Locale.GERMAN), lesbar(e.getValue()), n});
+        }
+        Element an = child(wesen, "angriffe");
+        if (an != null) for (Element a : children(an)) {
+            String dk = a.getAttribute("dk");
+            b.angriffe.add(new String[]{a.getAttribute("name"), a.getAttribute("at"), a.getAttribute("pa"), a.getAttribute("tp"), dk});
+        }
+        Element vt = child(wesen, "vorteile");
+        if (vt != null) for (Element v : children(vt)) {
+            String n = text(v, "name").trim();
+            if (n.isEmpty()) continue;
+            n = mitKommentar(n, v);
+            if ("true".equals(text(v, "istnachteil"))) b.nachteile.add(n); else b.vorteile.add(n);
+        }
+        Element sf = child(wesen, "sonderfertigkeiten");
+        if (sf != null) for (Element v : children(sf)) {
+            String n = first(v, "name", "nameausfuehrlich").trim();
+            if (!n.isEmpty()) b.sf.add(mitKommentar(n, v));
+        }
+        Element ta = child(wesen, "talente");
+        if (ta != null) for (Element v : children(ta)) {
+            String n = first(v, "name").trim();
+            if (n.isEmpty()) n = v.getAttribute("name");
+            String w = first(v, "wert", "value");
+            if (w.isEmpty()) w = v.getAttribute("value");
+            if (!n.isEmpty()) b.talente.add(w.isEmpty() ? n : n + " " + w);
+        }
+        d.begleiter.add(b);
+    }
     public final List<String> notizen = new ArrayList<>();
     public final List<Muenze> muenzen = new ArrayList<>();
     public final Map<String, String> zonen = new LinkedHashMap<>();
@@ -339,6 +452,8 @@ public final class SheetData {
             x.quelle = text(e, "quelle");
             x.details = text(e, "details");
             d.inventar.add(x);
+            Element wesen = child(child(e, "details"), "wesen");
+            if (wesen != null) { x.begleiter = true; begleiterLesen(e, wesen, d); }
         }
         Element m = child(root, "münzen");
         if (m != null) {

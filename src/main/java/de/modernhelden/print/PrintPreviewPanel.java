@@ -40,6 +40,7 @@ public final class PrintPreviewPanel extends JPanel {
             kommentare = new JCheckBox("Kommentare aus der Helden-Software (inkl. Anmerkungen bei Zaubern)"),
             eigene = new JCheckBox("Eigene Tooltip-Texte"),
             notes = new JCheckBox("Notizfelder und Linienseite"),
+            begleiter = new JCheckBox("Begleiter-Seite (Tiere, Reittiere, Vertraute)"),
             meta = new JCheckBox("Meta-Talente zeigen (z. B. Wache halten, Kräuter suchen)"),
             portrait = new JCheckBox("Portrait neben der Charakterbeschreibung");
     private final JLabel info = new JLabel();
@@ -64,6 +65,7 @@ public final class PrintPreviewPanel extends JPanel {
         eigene.setSelected(ei != null ? !"false".equals(ei) : !"false".equals(props.get("druck.beschreibungen")));
         kommentare.setSelected(!"false".equals(props.get("druck.kommentare")));
         notes.setSelected(!"false".equals(props.get("druck.notizen")));
+        begleiter.setSelected(!"false".equals(props.get("druck.begleiter")));
         // Meta-Talente sind zunächst aus; einschalten nur, wenn sie für den Helden in der Helden-Software aktiv sind
         meta.setSelected("true".equals(props.get("druck.meta")));
         portrait.setSelected(!"false".equals(props.get("druck.portrait")));
@@ -86,6 +88,7 @@ public final class PrintPreviewPanel extends JPanel {
         eigene.addActionListener(e -> { save.accept("druck.eigeneNotizen", String.valueOf(eigene.isSelected())); rebuild(); });
         kommentare.addActionListener(e -> { save.accept("druck.kommentare", String.valueOf(kommentare.isSelected())); rebuild(); });
         notes.addActionListener(e -> { save.accept("druck.notizen", String.valueOf(notes.isSelected())); rebuild(); });
+        begleiter.addActionListener(e -> { save.accept("druck.begleiter", String.valueOf(begleiter.isSelected())); rebuild(); });
         portrait.addActionListener(e -> { save.accept("druck.portrait", String.valueOf(portrait.isSelected())); rebuild(); });
         // Meta-Talente liefert die Helden-Software nur auf Anfrage – daher Daten neu holen
         meta.addActionListener(e -> {
@@ -132,7 +135,7 @@ public final class PrintPreviewPanel extends JPanel {
         modernTools.add(zoom);
         modernTools.add(Box.createHorizontalStrut(6));
         final JPopupMenu optMenu = new JPopupMenu();
-        for (JCheckBox cb : new JCheckBox[]{kommentare, eigene, desc, meta, notes, portrait}) {
+        for (JCheckBox cb : new JCheckBox[]{kommentare, eigene, desc, meta, notes, portrait, begleiter}) {
             final JCheckBox src = cb;
             final JCheckBoxMenuItem mi = new JCheckBoxMenuItem(cb.getText(), cb.isSelected());
             mi.addActionListener(e -> {
@@ -143,6 +146,25 @@ public final class PrintPreviewPanel extends JPanel {
             if (cb == meta) metaItem = mi;
             optMenu.add(mi);
         }
+        optMenu.addSeparator();
+        // Seitenumbrüche: einzelne Abschnitte auf einer neuen Seite beginnen lassen (Magie und Begleiter beginnen immer neu)
+        final JMenu umbrueche = new JMenu("Neue Seite beginnen bei");
+        for (String[] a : ModernSheet.ABSCHNITTE) {
+            final String key = "druck.neueSeite." + a[0];
+            final JCheckBoxMenuItem mi = new JCheckBoxMenuItem(a[1], "true".equals(props.get(key)));
+            mi.addActionListener(e -> {
+                save.accept(key, String.valueOf(mi.isSelected()));
+                props.put(key, String.valueOf(mi.isSelected()));
+                rebuild();
+            });
+            mi.setToolTipText(a[1] + " beginnt auf einer neuen Seite statt direkt im Anschluss");
+            umbrueche.add(mi);
+        }
+        umbrueche.addSeparator();
+        JMenuItem magieHinweis = new JMenuItem("Magie und Begleiter beginnen immer auf einer neuen Seite");
+        magieHinweis.setEnabled(false);
+        umbrueche.add(magieHinweis);
+        optMenu.add(umbrueche);
         optMenu.addSeparator();
         JMenuItem bildWaehlen = new JMenuItem("Portrait wählen …");
         bildWaehlen.setToolTipText("Bild (JPG, PNG, GIF, BMP) für den aktuellen Helden hinterlegen");
@@ -418,6 +440,9 @@ public final class PrintPreviewPanel extends JPanel {
         o.eigeneNotizen = eigene.isSelected();
         o.kommentare = kommentare.isSelected();
         o.notizseite = notes.isSelected();
+        o.begleiter = begleiter.isSelected();
+        for (String[] a : ModernSheet.ABSCHNITTE)
+            if ("true".equals(props.get("druck.neueSeite." + a[0]))) o.neueSeite.add(a[0]);
         // ohne Aktivierung in der Helden-Software liefert sie keine Meta-Talente – Option dann aus
         // (nur angezeigt; die gespeicherte Wahl des Helden bleibt, bis man sie selbst ändert)
         if (meta.isSelected() && !sheetData.metaAktiv) {
@@ -719,7 +744,16 @@ public final class PrintPreviewPanel extends JPanel {
             PdfWriter.write(sheet, target);
             int r = JOptionPane.showConfirmDialog(this, "PDF gespeichert:\n" + target.getAbsolutePath() + "\n\nJetzt öffnen?",
                     "Druckvorschau", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
-            if (r == JOptionPane.YES_OPTION && Desktop.isDesktopSupported()) Desktop.getDesktop().open(target);
+            if (r == JOptionPane.YES_OPTION) {
+                // gespeichert ist die PDF schon – scheitert nur das Öffnen, das auch so melden
+                try {
+                    if (!Desktop.isDesktopSupported()) throw new UnsupportedOperationException("kein PDF-Programm verknüpft");
+                    Desktop.getDesktop().open(target);
+                } catch (Exception oe) {
+                    JOptionPane.showMessageDialog(this, "Die PDF wurde gespeichert, ließ sich aber nicht öffnen:\n"
+                            + target.getAbsolutePath() + "\n\n" + oe.getMessage(), "Druckvorschau", JOptionPane.WARNING_MESSAGE);
+                }
+            }
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "PDF konnte nicht gespeichert werden: " + ex.getMessage(), "Druckvorschau", JOptionPane.ERROR_MESSAGE);
         } finally {
