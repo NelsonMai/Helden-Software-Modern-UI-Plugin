@@ -152,6 +152,8 @@ public final class SheetData {
     public final List<Ritual> rituale = new ArrayList<>(), liturgien = new ArrayList<>();
     /** Nummer des gedruckten Kampfsets (1-basiert), 0 wenn unbekannt. */
     public int kampfset;
+    /** Die drei Ausrüstungssets der Helden-Software: {Nummer, Waffen und Schilde, "leer" oder "", Rüstungen} */
+    public final List<String[]> kampfsets = new ArrayList<>();
     public final List<Fernkampfwaffe> fernkampf = new ArrayList<>();
     public final List<Schild> schilde = new ArrayList<>();
     public final List<Ruestung> ruestungen = new ArrayList<>();
@@ -273,7 +275,10 @@ public final class SheetData {
     public String rsGesamt = "", beGesamt = "", ausweichen = "", iniKampf = "", gsInklBe = "", geld = "";
     public String raufenAt = "", raufenPa = "", raufenTp = "", ringenAt = "", ringenPa = "", ringenTp = "";
 
-    public static SheetData parse(Document doc) {
+    public static SheetData parse(Document doc) { return parse(doc, 0); }
+
+    /** @param setWahl gewünschtes Ausrüstungsset (1–3); 0 oder ein leeres Set: erstes belegtes Set wie bisher */
+    public static SheetData parse(Document doc, int setWahl) {
         Element root = doc.getDocumentElement();
         SheetData d = new SheetData();
         d.metaAktiv = "true".equalsIgnoreCase(text(child(root, "config"), "metatalente"));
@@ -472,7 +477,8 @@ public final class SheetData {
             d.geld = String.join(" · ", l);
         }
 
-        Element ks = pickKampfset(child(root, "kampfsets"), child(root, "config"));
+        setsBeschreiben(child(root, "kampfsets"), d);
+        Element ks = pickKampfset(child(root, "kampfsets"), child(root, "config"), setWahl);
         if (ks != null) {
             try { d.kampfset = Integer.parseInt(ks.getAttribute("nr").trim()); } catch (NumberFormatException ignore) { }
             Element r = child(ks, "raufen");
@@ -551,9 +557,36 @@ public final class SheetData {
         return d;
     }
 
-    private static Element pickKampfset(Element sets, Element config) {
+    /** Beschriftet die Sets nach ihrem Inhalt (Waffen und Schilde · Rüstungen), z. B. „Dolch · Gambeson“. */
+    private static void setsBeschreiben(Element sets, SheetData d) {
+        if (sets == null) return;
+        java.util.Set<String> gesehen = new java.util.HashSet<>();
+        for (Element k : children(sets)) {
+            String nr = k.getAttribute("nr").trim();
+            if (nr.isEmpty() || !gesehen.add(nr)) continue;   // je Set zwei Einträge (Zonen-/einfaches Rüstungsmodell)
+            List<String> waffen = new ArrayList<>(), ruestung = new ArrayList<>();
+            for (String[] liste : new String[][]{{"nahkampfwaffen", "w"}, {"fernkampfwaffen", "w"}, {"schilder", "w"}, {"ruestungen", "r"}})
+                for (Element w : children(child(k, liste[0]))) {
+                    String n = text(w, "name").replaceAll("\\s+\\((A|S\\d+)\\)$", "").trim();
+                    if (!n.isEmpty()) (liste[1].equals("w") ? waffen : ruestung).add(n);
+                }
+            boolean leer = !"true".equals(k.getAttribute("inbenutzung")) || (waffen.isEmpty() && ruestung.isEmpty());
+            d.kampfsets.add(new String[]{nr, String.join(", ", waffen), leer ? "leer" : "", String.join(", ", ruestung)});
+        }
+    }
+
+    private static Element pickKampfset(Element sets, Element config, int wahl) {
         if (sets == null) return null;
         boolean zone = !"einfach".equalsIgnoreCase(text(config, "rsmodell"));
+        if (wahl > 0) {
+            Element passend = null;
+            for (Element k : children(sets)) {
+                if (!String.valueOf(wahl).equals(k.getAttribute("nr").trim()) || !"true".equals(k.getAttribute("inbenutzung"))) continue;
+                if (passend == null) passend = k;
+                if ("true".equals(k.getAttribute("tzm")) == zone) return k;
+            }
+            if (passend != null) return passend;
+        }
         Element fallback = null;
         for (Element k : children(sets)) {
             if (!"true".equals(k.getAttribute("inbenutzung"))) continue;

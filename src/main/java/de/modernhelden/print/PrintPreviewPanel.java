@@ -135,23 +135,36 @@ public final class PrintPreviewPanel extends JPanel {
         modernTools.add(zoom);
         modernTools.add(Box.createHorizontalStrut(6));
         final JPopupMenu optMenu = new JPopupMenu();
-        for (JCheckBox cb : new JCheckBox[]{kommentare, eigene, desc, meta, notes, portrait, begleiter}) {
+        // Ausrüstungsset für Seite 1 (je Held; wird beim Öffnen des Menüs neu aufgebaut)
+        final JMenu setMenu = new JMenu("Ausrüstungsset");
+        optMenu.add(setMenu);
+        // Inhalt des Bogens
+        final JMenu inhalt = new JMenu("Inhalt");
+        final JMenu texte = new JMenu("Beschreibungen");
+        for (JCheckBox cb : new JCheckBox[]{desc, kommentare, eigene, begleiter, notes, meta}) {
             final JCheckBox src = cb;
-            final JCheckBoxMenuItem mi = new JCheckBoxMenuItem(cb.getText(), cb.isSelected());
+            final JMenuItem mi = new OffenCheck(cb.getText(), cb.isSelected());
             mi.addActionListener(e -> {
                 src.setSelected(mi.isSelected());
                 for (java.awt.event.ActionListener l : src.getActionListeners()) l.actionPerformed(e);
                 mi.setSelected(src.isSelected());   // Option kann abgelehnt werden (Meta-Talente)
             });
             if (cb == meta) metaItem = mi;
-            optMenu.add(mi);
+            (cb == kommentare || cb == eigene || cb == desc ? texte : inhalt).add(mi);
         }
-        optMenu.addSeparator();
+        JMenuItem metaEin = symbol(MenuSymbol.FENSTER, "Meta-Talente in der Helden-Software einschalten …");
+        metaEin.setToolTipText("<html>Die Helden-Software berechnet Meta-Talente nur, wenn in ihren Druckeinstellungen<br>"
+                + "„Metatalente“ aktiv ist. Öffnet diese Einstellungen.</html>");
+        metaEin.addActionListener(e -> oeffneDruckeinstellungen());
+        inhalt.addSeparator();
+        inhalt.add(metaEin);
+        optMenu.add(inhalt);
+        optMenu.add(texte);
         // Seitenumbrüche: einzelne Abschnitte auf einer neuen Seite beginnen lassen (Magie und Begleiter beginnen immer neu)
         final JMenu umbrueche = new JMenu("Neue Seite beginnen bei");
         for (String[] a : ModernSheet.ABSCHNITTE) {
             final String key = "druck.neueSeite." + a[0];
-            final JCheckBoxMenuItem mi = new JCheckBoxMenuItem(a[1], "true".equals(props.get(key)));
+            final JMenuItem mi = new OffenCheck(a[1], "true".equals(props.get(key)));
             mi.addActionListener(e -> {
                 save.accept(key, String.valueOf(mi.isSelected()));
                 props.put(key, String.valueOf(mi.isSelected()));
@@ -165,37 +178,24 @@ public final class PrintPreviewPanel extends JPanel {
         magieHinweis.setEnabled(false);
         umbrueche.add(magieHinweis);
         optMenu.add(umbrueche);
-        optMenu.addSeparator();
-        JMenuItem bildWaehlen = new JMenuItem("Portrait wählen …");
+        // Portrait und Charakterbeschreibung
+        final JMenu bildText = new JMenu("Portrait und Charakterbeschreibung");
+        final JMenuItem portraitItem = new OffenCheck(portrait.getText(), portrait.isSelected());
+        portraitItem.addActionListener(e -> {
+            portrait.setSelected(portraitItem.isSelected());
+            for (java.awt.event.ActionListener l : portrait.getActionListeners()) l.actionPerformed(e);
+        });
+        bildText.add(portraitItem);
+        JMenuItem bildWaehlen = symbol(MenuSymbol.FENSTER, "Portrait wählen …");
         bildWaehlen.setToolTipText("Bild (JPG, PNG, GIF, BMP) für den aktuellen Helden hinterlegen");
         bildWaehlen.addActionListener(e -> portraitWaehlen());
-        optMenu.add(bildWaehlen);
-        JMenuItem bildWeg = new JMenuItem("Portrait entfernen (leeres Feld zum Zeichnen)");
-        bildWeg.addActionListener(e -> { save.accept(portraitKey(), ""); props.put(portraitKey(), ""); portraitCache = null; rebuild(); });
-        optMenu.add(bildWeg);
-        optMenu.addSeparator();
-        JMenuItem textOeffnen = new JMenuItem("Charakterbeschreibung öffnen …");
-        textOeffnen.setToolTipText("<html>Textdatei (TXT, MD) für den aktuellen Helden hinterlegen – der Text steht dann im Feld<br>"
-                + "„Charakterbeschreibung“. Änderungen an der Datei übernimmt „Aktualisieren“.</html>");
-        textOeffnen.addActionListener(e -> charakterTextWaehlen());
-        optMenu.add(textOeffnen);
-        JMenuItem textSchreiben = new JMenuItem("Charakterbeschreibung schreiben/bearbeiten …");
-        textSchreiben.setToolTipText("Text direkt eingeben oder den geöffneten Text bearbeiten (im Plugin gespeichert, je Held)");
-        textSchreiben.addActionListener(e -> charakterTextSchreiben());
-        optMenu.add(textSchreiben);
-        JMenuItem textWeg = new JMenuItem("Charakterbeschreibung entfernen (leere Linien)");
-        textWeg.addActionListener(e -> {
-            for (String k : new String[]{textKey(), eigenKey()}) { save.accept(k, ""); props.put(k, ""); }
-            rebuild();
-        });
-        optMenu.add(textWeg);
-        optMenu.addSeparator();
+        bildText.add(bildWaehlen);
         // Seitenverhältnis des Portrait-Felds (je Held gespeichert, wie das Bild)
         final JMenu format = new JMenu("Portrait-Format");
         final ButtonGroup formatGruppe = new ButtonGroup();
-        final java.util.List<JRadioButtonMenuItem> formatItems = new java.util.ArrayList<>();
+        final java.util.List<JMenuItem> formatItems = new java.util.ArrayList<>();
         for (String[] f : FORMATE) {
-            JRadioButtonMenuItem mi = new JRadioButtonMenuItem(f[1]);
+            JMenuItem mi = new OffenRadio(f[1]);
             mi.putClientProperty("modernhelden.format", f[0]);
             mi.addActionListener(e -> {
                 save.accept(formatKey(), f[0]);
@@ -208,20 +208,36 @@ public final class PrintPreviewPanel extends JPanel {
             if (f[0].equals("auto")) format.addSeparator();
             if (f[0].equals("1:1")) format.addSeparator();
         }
-        optMenu.add(format);
+        bildText.add(format);
+        JMenuItem bildWeg = symbol(MenuSymbol.WEG, "Portrait entfernen (leeres Feld zum Zeichnen)");
+        bildWeg.addActionListener(e -> { save.accept(portraitKey(), ""); props.put(portraitKey(), ""); portraitCache = null; rebuild(); });
+        bildText.add(bildWeg);
         formatAuswahl = () -> {
             String jetzt = formatWahl();
-            for (JRadioButtonMenuItem mi : formatItems) mi.setSelected(jetzt.equals(mi.getClientProperty("modernhelden.format")));
+            for (JMenuItem mi : formatItems) mi.setSelected(jetzt.equals(mi.getClientProperty("modernhelden.format")));
         };
-        optMenu.addSeparator();
-        JMenuItem metaEin = new JMenuItem("Meta-Talente in der Helden-Software einschalten …");
-        metaEin.setToolTipText("<html>Die Helden-Software berechnet Meta-Talente nur, wenn in ihren Druckeinstellungen<br>"
-                + "„Metatalente“ aktiv ist. Öffnet diese Einstellungen.</html>");
-        metaEin.addActionListener(e -> oeffneDruckeinstellungen());
-        optMenu.add(metaEin);
+        bildText.addSeparator();
+        JMenuItem textOeffnen = symbol(MenuSymbol.FENSTER, "Charakterbeschreibung öffnen …");
+        textOeffnen.setToolTipText("<html>Textdatei (TXT, MD) für den aktuellen Helden hinterlegen – der Text steht dann im Feld<br>"
+                + "„Charakterbeschreibung“. Änderungen an der Datei übernimmt „Aktualisieren“.</html>");
+        textOeffnen.addActionListener(e -> charakterTextWaehlen());
+        bildText.add(textOeffnen);
+        JMenuItem textSchreiben = symbol(MenuSymbol.FENSTER, "Charakterbeschreibung schreiben/bearbeiten …");
+        textSchreiben.setToolTipText("Text direkt eingeben oder den geöffneten Text bearbeiten (im Plugin gespeichert, je Held)");
+        textSchreiben.addActionListener(e -> charakterTextSchreiben());
+        bildText.add(textSchreiben);
+        JMenuItem textWeg = symbol(MenuSymbol.WEG, "Charakterbeschreibung entfernen (leere Linien)");
+        textWeg.addActionListener(e -> {
+            for (String k : new String[]{textKey(), eigenKey()}) { save.accept(k, ""); props.put(k, ""); }
+            rebuild();
+        });
+        bildText.add(textWeg);
+        optMenu.add(bildText);
         final JButton optBtn = new JButton("Optionen ▾");
         optBtn.addActionListener(e -> {
             formatAuswahl.run();   // Format des aktuellen Helden anzeigen
+            portraitItem.setSelected(portrait.isSelected());
+            setMenueAufbauen(setMenu);
             // Menü liegt außerhalb des Komponentenbaums: aktuelles Design vor dem Anzeigen übernehmen
             SwingUtilities.updateComponentTreeUI(optMenu);
             optMenu.show(optBtn, 0, optBtn.getHeight());
@@ -293,7 +309,7 @@ public final class PrintPreviewPanel extends JPanel {
         repaint();
     }
 
-    private JCheckBoxMenuItem metaItem;
+    private JMenuItem metaItem;
 
     private void metaMenue() { if (metaItem != null) metaItem.setSelected(meta.isSelected()); }
 
@@ -408,6 +424,9 @@ public final class PrintPreviewPanel extends JPanel {
         } else {
             try {
                 SheetData d = SheetData.parse(doc);
+                // gewähltes Ausrüstungsset dieses Helden (sonst wie bisher das erste belegte)
+                int wahl = setWahl(d.name);
+                if (wahl > 0 && wahl != d.kampfset) d = SheetData.parse(doc, wahl);
                 try {
                     Document ex = export != null ? export.get() : null;
                     d.handAusExport(ex);
@@ -650,6 +669,161 @@ public final class PrintPreviewPanel extends JPanel {
         save.accept(eigenKey(), "");
         rebuild();
     }
+
+    private static String setKey(String held) {
+        return "druck.kampfset." + (held == null || held.isEmpty() ? "held" : held).replaceAll("[^A-Za-z0-9ÄÖÜäöüß]+", "_");
+    }
+
+    private int setWahl(String held) {
+        try { return Integer.parseInt(props.getOrDefault(setKey(held), "0").trim()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    /** Untermenü „Ausrüstungsset“: die drei Sets des aktuellen Helden, nach Inhalt beschriftet; leere Sets nicht wählbar. */
+    private void setMenueAufbauen(JMenu menu) {
+        menu.removeAll();
+        if (sheetData == null || sheetData.kampfsets.isEmpty()) {
+            JMenuItem nichts = new JMenuItem("Kein Held ausgewählt");
+            nichts.setEnabled(false);
+            menu.add(nichts);
+            return;
+        }
+        final String held = sheetData.name;
+        // gedämpfte Farbe für die Rüstungszeile aus Schrift- und Hintergrundfarbe des Menüs (in jedem Design lesbar)
+        java.awt.Color vg = UIManager.getColor("MenuItem.foreground"), hg = UIManager.getColor("MenuItem.background");
+        if (vg == null) vg = java.awt.Color.BLACK;
+        if (hg == null) hg = java.awt.Color.WHITE;
+        final String grau = String.format("#%02x%02x%02x", (vg.getRed() * 62 + hg.getRed() * 38) / 100,
+                (vg.getGreen() * 62 + hg.getGreen() * 38) / 100, (vg.getBlue() * 62 + hg.getBlue() * 38) / 100);
+        ButtonGroup gruppe = new ButtonGroup();
+        for (String[] k : sheetData.kampfsets) {
+            final int nr;
+            try { nr = Integer.parseInt(k[0]); } catch (NumberFormatException e) { continue; }
+            boolean leer = "leer".equals(k[2]);
+            // zweizeilig statt Tooltip (ein Tooltip läge über dem nächsten Set): Waffen/Schilde, darunter die Rüstung
+            String waffen = leer ? "leer" : k[1].isEmpty() ? "keine Waffen" : kurz(k[1], 80);
+            String ruestung = leer || k[3].isEmpty() ? "" : kurz(k[3], 90);
+            JMenuItem mi = new OffenRadio("<html>Set " + nr + " · " + html(waffen)
+                    + (ruestung.isEmpty() ? "" : "<br><span style='font-size:90%;color:" + grau + "'>" + html(ruestung) + "</span>") + "</html>",
+                    nr == (sheetData.kampfset > 0 ? sheetData.kampfset : 1));   // alle Sets leer: Set 1
+            mi.setEnabled(!leer || mi.isSelected());   // sind alle Sets leer, bleibt Set 1 sichtbar ausgewählt
+            mi.addActionListener(e -> {
+                save.accept(setKey(held), String.valueOf(nr));
+                props.put(setKey(held), String.valueOf(nr));
+                dirty = true;
+                refresh();
+            });
+            gruppe.add(mi);
+            menu.add(mi);
+        }
+    }
+
+    /**
+     * Menüpunkte, bei denen das Menü nach dem Anklicken offen bleibt, damit mehrere Optionen nacheinander
+     * geändert werden können (funktioniert auch unter Java 8, das keinen „doNotCloseOnMouseClick“ kennt).
+     */
+    private static boolean offenKlick(AbstractButton b, java.awt.event.MouseEvent e) {
+        if (e.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED && SwingUtilities.isLeftMouseButton(e)
+                && b.isEnabled() && b.contains(e.getPoint())) {
+            b.doClick(0);
+            e.consume();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Option mit Haken: Kästchen ist immer sichtbar (leer oder mit Haken), damit klar ist, dass hier nur umgeschaltet
+     * und kein Fenster geöffnet wird. Umschalten übernimmt das Toggle-Modell (auch per Tastatur).
+     */
+    static final class OffenCheck extends JMenuItem {
+        OffenCheck(String text, boolean an) {
+            super(text);
+            setModel(new JToggleButton.ToggleButtonModel());
+            setSelected(an);
+            setIcon(new MenuSymbol(MenuSymbol.HAKEN));
+        }
+        @Override protected void processMouseEvent(java.awt.event.MouseEvent e) { if (!offenKlick(this, e)) super.processMouseEvent(e); }
+    }
+
+    /** Auswahl aus mehreren (Ausrüstungsset, Portrait-Format): Kreis immer sichtbar, gefüllt beim gewählten Eintrag. */
+    static final class OffenRadio extends JMenuItem {
+        OffenRadio(String text) { this(text, false); }
+        OffenRadio(String text, boolean an) {
+            super(text);
+            setModel(new JToggleButton.ToggleButtonModel());
+            setSelected(an);
+            setIcon(new MenuSymbol(MenuSymbol.KREIS));
+        }
+        @Override protected void processMouseEvent(java.awt.event.MouseEvent e) { if (!offenKlick(this, e)) super.processMouseEvent(e); }
+    }
+
+    private static JMenuItem symbol(int art, String text) {
+        JMenuItem mi = new JMenuItem(text);
+        mi.setIcon(new MenuSymbol(art));
+        return mi;
+    }
+
+    /** Gezeichnete Menüsymbole: Kästchen, Kreis, Fenster (öffnet ein Fenster), × (entfernt sofort). */
+    static final class MenuSymbol implements Icon {
+        static final int HAKEN = 0, KREIS = 1, FENSTER = 2, WEG = 3;
+        final int art;
+        MenuSymbol(int art) { this.art = art; }
+        @Override public int getIconWidth() { return 14; }
+        @Override public int getIconHeight() { return 14; }
+        @Override public void paintIcon(Component c, Graphics g0, int x, int y) {
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            AbstractButton b = (AbstractButton) c;
+            Color fg = !b.isEnabled() ? farbe("MenuItem.disabledForeground", Color.GRAY)
+                    : b.getModel().isArmed() ? farbe("MenuItem.selectionForeground", c.getForeground()) : c.getForeground();
+            Color akzent = farbe("Component.accentColor", farbe("MenuItem.selectionBackground", fg));
+            if (b.getModel().isArmed() || !b.isEnabled()) akzent = fg;
+            boolean an = b.isSelected();
+            g.translate(x, y);
+            switch (art) {
+                case HAKEN:
+                    if (an) {
+                        g.setColor(akzent);
+                        g.fill(new java.awt.geom.RoundRectangle2D.Float(1, 1, 12, 12, 4, 4));
+                        // Haken in der Gegenfarbe: weiß auf Akzent, beim hervorgehobenen Eintrag in dessen Hintergrundfarbe
+                        g.setColor(b.getModel().isArmed() ? farbe("MenuItem.selectionBackground", Color.DARK_GRAY) : Color.WHITE);
+                        g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                        java.awt.geom.Path2D.Float h = new java.awt.geom.Path2D.Float();
+                        h.moveTo(3.8, 7.2); h.lineTo(6, 9.6); h.lineTo(10.4, 4.6);
+                        g.draw(h);
+                    } else {
+                        g.setColor(fg);
+                        g.setStroke(new BasicStroke(1f));
+                        g.draw(new java.awt.geom.RoundRectangle2D.Float(1.5f, 1.5f, 11, 11, 4, 4));
+                    }
+                    break;
+                case KREIS:
+                    g.setColor(an ? akzent : fg);
+                    g.setStroke(new BasicStroke(1f));
+                    g.draw(new java.awt.geom.Ellipse2D.Float(1.5f, 1.5f, 11, 11));
+                    if (an) g.fill(new java.awt.geom.Ellipse2D.Float(4, 4, 6, 6));
+                    break;
+                case FENSTER:
+                    g.setColor(fg);
+                    g.setStroke(new BasicStroke(1f));
+                    g.draw(new java.awt.geom.RoundRectangle2D.Float(1.5f, 2.5f, 11, 9, 2, 2));
+                    g.fill(new java.awt.geom.Rectangle2D.Float(1.5f, 2.5f, 11, 2.5f));   // Titelleiste
+                    break;
+                default:   // WEG
+                    g.setColor(fg);
+                    g.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.draw(new java.awt.geom.Line2D.Float(3.5f, 3.5f, 10.5f, 10.5f));
+                    g.draw(new java.awt.geom.Line2D.Float(10.5f, 3.5f, 3.5f, 10.5f));
+            }
+            g.dispose();
+        }
+        private static Color farbe(String key, Color sonst) { Color f = UIManager.getColor(key); return f != null ? f : sonst; }
+    }
+
+    private static String kurz(String t, int max) { return t.length() > max ? t.substring(0, max - 1).trim() + "…" : t; }
+
+    private static String html(String t) { return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
 
     private String portraitKey() {
         String n = sheetData == null || sheetData.name.isEmpty() ? "held" : sheetData.name;

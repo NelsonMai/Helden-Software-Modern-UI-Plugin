@@ -398,7 +398,10 @@ public final class ModernSheet implements Pageable, Printable {
 
     private void kampf() {
         umbruch("kampf");
-        heading("Kampf", 60);
+        // bei mehreren belegten Sets zeigen, welches gedruckt wird
+        int belegt = 0;
+        for (String[] k : d.kampfsets) if (!"leer".equals(k[2])) belegt++;
+        heading("Kampf", belegt > 1 && d.kampfset > 0 ? "Ausrüstungsset " + d.kampfset : "", 60);
         if (!d.nahkampf.isEmpty()) {
             List<String[]> r = new ArrayList<>();
             List<List<Kennung>> kz = new ArrayList<>();
@@ -2178,13 +2181,22 @@ public final class ModernSheet implements Pageable, Printable {
         center(g, s, x, w, yy + h - (primary ? 7 : 6));
     }
 
-    private void heading(final String title, float minFollow) {
+    private void heading(final String title, float minFollow) { heading(title, "", minFollow); }
+
+    /** Abschnittsüberschrift, optional mit grauem Zusatz (z. B. „Ausrüstungsset 2“). */
+    private void heading(final String title, final String zusatz, float minFollow) {
         if (y > M + 1 && y + 24 + minFollow > BOTTOM) newPage();
         place(24, (g, x, yy, w, h) -> {
             g.setFont(F.bold(11.5f));
             g.setColor(INK);
             g.drawString(title, x, yy + 15);
             float tw = g.getFontMetrics().stringWidth(title);
+            if (!zusatz.isEmpty()) {
+                g.setFont(F.reg(8));
+                g.setColor(MUTED);
+                g.drawString(zusatz, x + tw + 8, yy + 15);
+                tw += 8 + g.getFontMetrics().stringWidth(zusatz);
+            }
             g.setColor(LINE);
             g.draw(new Line2D.Float(x + tw + 8, yy + 11, x + w, yy + 11));
         });
