@@ -1014,9 +1014,209 @@ public final class HeroPanel extends JPanel {
         JPanel p = new JPanel(new BorderLayout(0, 8));
         p.setBorder(new EmptyBorder(10, 10, 10, 10));
         if (ev.isEmpty()) p.add(leererVerlauf(), BorderLayout.CENTER);
-        else p.add(scroll(table), BorderLayout.CENTER);
+        else {
+            long[] zeiten = new long[ev.size()];
+            for (int i = 0; i < zeiten.length; i++) zeiten[i] = ev.get(i).time;
+            p.add(verlaufSuche(table, data, zeiten, hinweis, undo, h.name), BorderLayout.NORTH);
+            p.add(scroll(table), BorderLayout.CENTER);
+        }
         p.add(unten, BorderLayout.SOUTH);
         return p;
+    }
+
+    /** Zeitraum und Suchtext im Verlauf je Held: bleiben erhalten, wenn der Verlauf neu aufgebaut wird (z. B. nach „Rückgängig“). */
+    private String verlaufSuchtext = "", verlaufSuchHeld = "";
+    private int verlaufZeitraum;
+    private Date verlaufVon, verlaufBis;
+
+    /** Auswahl im Zeitraum-Feld und die zugehörigen Monate (0: alle, -1: eigener Zeitraum mit von/bis). */
+    private static final String[] ZEITRAEUME = {"Alle Einträge", "Letzter Monat", "Letzte 3 Monate", "Letzte 6 Monate",
+            "Letzte 12 Monate", "Eigener Zeitraum"};
+    private static final int[] ZEITRAUM_MONATE = {0, 1, 3, 6, 12, -1};
+
+    /**
+     * Leiste über dem Verlauf: Zeitraum (letzte 1–12 Monate oder von/bis) und Suchfeld. Beides wirkt zusammen;
+     * rechts steht, wie viele Einträge sichtbar sind. Nur in den modernen Designs.
+     */
+    private JComponent verlaufSuche(final JTable table, final List<Object[]> data, final long[] zeiten, final JLabel hinweis,
+                                    final JButton undo, final String held) {
+        final String hinweisText = hinweis.getText();
+        final boolean gleicherHeld = String.valueOf(held).equals(verlaufSuchHeld);
+        final JLabel anzahl = new JLabel(data.size() + " Einträge");
+        anzahl.setForeground(Theme.muted());
+        // je Zeile der durchsuchbare Text (klein geschrieben, einmal berechnet)
+        final String[] zeilen = new String[data.size()];
+        long frueh = Long.MAX_VALUE;
+        for (int i = 0; i < zeilen.length; i++) {
+            StringBuilder b = new StringBuilder();
+            for (Object o : data.get(i)) if (o != null) b.append(o).append(' ');
+            zeilen[i] = b.toString().toLowerCase(Locale.GERMAN);
+            if (zeiten[i] > 0) frueh = Math.min(frueh, zeiten[i]);
+        }
+        final JComboBox<String> zeitraum = new JComboBox<>(ZEITRAEUME);
+        zeitraum.setMaximumRowCount(ZEITRAEUME.length);
+        zeitraum.setToolTipText("Nur Einträge aus diesem Zeitraum zeigen");
+        // Vorgabe für „Eigener Zeitraum“: frühester Eintrag bis heute
+        final Date stdVon = new Date(frueh == Long.MAX_VALUE ? System.currentTimeMillis() : frueh), stdBis = new Date();
+        final JSpinner von = datumsFeld(gleicherHeld && verlaufVon != null ? verlaufVon : stdVon);
+        final JSpinner bis = datumsFeld(gleicherHeld && verlaufBis != null ? verlaufBis : stdBis);
+        final JLabel vonL = new JLabel("von"), bisL = new JLabel("bis");
+        final JTextField feld = suchfeld("Eintrag suchen … (z. B. Klettern)", q -> { });
+        final Runnable anwenden = () -> {
+            String q = feld.getText().trim().toLowerCase(Locale.GERMAN);
+            final String[] woerter = q.isEmpty() ? new String[0] : q.split("\\s+");
+            int wahl = zeitraum.getSelectedIndex();
+            int monate = ZEITRAUM_MONATE[Math.max(0, wahl)];
+            boolean eigen = monate < 0;
+            for (JComponent c : new JComponent[]{vonL, von, bisL, bis}) c.setVisible(eigen);
+            // Grenzen: ab Tagesbeginn von „vor n Monaten“ bzw. „von“ bis Ende des Tages „bis“
+            long ab = Long.MIN_VALUE, bisZeit = Long.MAX_VALUE;
+            if (monate > 0) {
+                Calendar c = tagesbeginn(new Date());
+                c.add(Calendar.MONTH, -monate);
+                ab = c.getTimeInMillis();
+            } else if (eigen) {
+                long a = tagesbeginn((Date) von.getValue()).getTimeInMillis();
+                Calendar e = tagesbeginn((Date) bis.getValue());
+                e.add(Calendar.DAY_OF_MONTH, 1);
+                long z = e.getTimeInMillis();
+                if (a > z) { long t = a; a = z - 86400000L; z = t + 86400000L; }   // vertauscht eingegeben
+                ab = a;
+                bisZeit = z;
+            }
+            final long abF = ab, bisF = bisZeit;
+            final boolean zeitFilter = monate != 0;
+            table.clearSelection();
+            undo.setEnabled(false);
+            TalenteSortierung.filtern(table, woerter.length == 0 && !zeitFilter ? null : new RowFilter<javax.swing.table.TableModel, Integer>() {
+                @Override public boolean include(Entry<? extends javax.swing.table.TableModel, ? extends Integer> e) {
+                    int i = e.getIdentifier();
+                    if (zeitFilter && (zeiten[i] <= 0 || zeiten[i] < abF || zeiten[i] >= bisF)) return false;
+                    for (String w : woerter) if (!zeilen[i].contains(w)) return false;
+                    return true;
+                }
+            });
+            int n = table.getRowCount();
+            boolean gefiltert = woerter.length > 0 || zeitFilter;
+            anzahl.setText(!gefiltert ? data.size() + " Einträge" : n == 0 ? "Keine Treffer" : n + " von " + data.size() + " Einträgen");
+            hinweis.setText(n == 0 && gefiltert ? "Kein Eintrag in diesem Zeitraum bzw. zu dieser Suche." : hinweisText);
+            verlaufSuchtext = feld.getText();
+            verlaufZeitraum = wahl;
+            verlaufVon = (Date) von.getValue();
+            verlaufBis = (Date) bis.getValue();
+            verlaufSuchHeld = String.valueOf(held);
+            if (table.getParent() != null) table.getParent().revalidate();
+        };
+        feld.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { anwenden.run(); }
+            public void removeUpdate(DocumentEvent e) { anwenden.run(); }
+            public void changedUpdate(DocumentEvent e) { anwenden.run(); }
+        });
+        zeitraum.addActionListener(e -> {
+            // andere Auswahl (alle, 1/3/6/12 Monate): eigenen Zeitraum wieder auf die Vorgabe zurücksetzen
+            if (ZEITRAUM_MONATE[Math.max(0, zeitraum.getSelectedIndex())] >= 0) {
+                von.setValue(stdVon);
+                bis.setValue(stdBis);
+            }
+            anwenden.run();
+        });
+        von.addChangeListener(e -> anwenden.run());
+        bis.addChangeListener(e -> anwenden.run());
+        // gemerkte Auswahl desselben Helden wiederherstellen
+        if (gleicherHeld) {
+            zeitraum.setSelectedIndex(Math.max(0, Math.min(ZEITRAEUME.length - 1, verlaufZeitraum)));
+            feld.setText(verlaufSuchtext);
+        }
+        anwenden.run();
+
+        JPanel links = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        links.setOpaque(false);
+        JLabel zl = new JLabel("Zeitraum");
+        links.add(zl);
+        links.add(zeitraum);
+        links.add(vonL);
+        links.add(von);
+        links.add(bisL);
+        links.add(bis);
+        // nur in den modernen Designs; beim Wechsel ins Original-Design alle Filter aus
+        JPanel leiste = new JPanel(new BorderLayout(10, 0)) {
+            @Override public boolean isVisible() {
+                boolean m = Theme.isModern();
+                if (!m && (!feld.getText().isEmpty() || zeitraum.getSelectedIndex() != 0))
+                    SwingUtilities.invokeLater(() -> { feld.setText(""); zeitraum.setSelectedIndex(0); });
+                return super.isVisible() && m;
+            }
+        };
+        leiste.setOpaque(false);
+        leiste.add(links, BorderLayout.WEST);
+        leiste.add(feld, BorderLayout.CENTER);
+        leiste.add(anzahl, BorderLayout.EAST);
+        return leiste;
+    }
+
+    /**
+     * Datumsfeld TT.MM.JJJJ mit Pfeilen (Tag für Tag). Getippte Daten gelten mit Enter oder beim Verlassen des Felds
+     * (nicht schon beim Tippen – sonst würde „01.10.2“ als Jahr 2 übernommen); ungültige wie 31.02. werden verworfen.
+     */
+    private static JSpinner datumsFeld(Date wert) {
+        JSpinner sp = new JSpinner(new SpinnerDateModel(wert, null, null, Calendar.DAY_OF_MONTH));
+        // allgemeiner Editor mit schlichtem Textformat statt des Java-Datumseditors: dessen Cursor springt beim Tippen
+        // über die Punkte (und die Pfeile setzen dort sein eigenes Datumsformat voraus)
+        JSpinner.DefaultEditor ed = new JSpinner.DefaultEditor(sp);
+        sp.setEditor(ed);
+        ed.getTextField().setEditable(true);
+        ed.getTextField().setHorizontalAlignment(JTextField.LEFT);
+        ed.getTextField().setFormatterFactory(new javax.swing.text.DefaultFormatterFactory(new DatumFormat()));
+        ed.getTextField().setValue(wert);
+        ed.getTextField().setColumns(8);
+        ed.getTextField().setFocusLostBehavior(JFormattedTextField.COMMIT_OR_REVERT);
+        // zweistelliges Jahr („01.10.26“) als 2026 lesen statt als Jahr 26
+        sp.addChangeListener(e -> {
+            Calendar c = Calendar.getInstance();
+            c.setTime((Date) sp.getValue());
+            if (c.get(Calendar.YEAR) < 100) {
+                c.add(Calendar.YEAR, 2000);
+                sp.setValue(c.getTime());
+            }
+        });
+        return sp;
+    }
+
+    /**
+     * Datum als TT.MM.JJJJ (auch T.M.JJJJ und TT.MM.JJ → 20JJ). Wird nur beim Übernehmen geprüft; ungültige Daten
+     * wie 31.02. lehnt es ab (das Feld behält dann den alten Wert). Kein Springen des Cursors beim Tippen.
+     */
+    private static final class DatumFormat extends javax.swing.text.DefaultFormatter {
+        DatumFormat() {
+            setOverwriteMode(false);
+            setCommitsOnValidEdit(false);
+            setValueClass(Date.class);
+        }
+        @Override public Object stringToValue(String text) throws java.text.ParseException {
+            String t = text == null ? "" : text.trim();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{2}|\\d{4})").matcher(t);
+            if (!m.matches()) throw new java.text.ParseException(t, 0);
+            int tag = Integer.parseInt(m.group(1)), monat = Integer.parseInt(m.group(2)), jahr = Integer.parseInt(m.group(3));
+            if (jahr < 100) jahr += 2000;
+            Calendar c = Calendar.getInstance();
+            c.setLenient(false);
+            c.clear();
+            c.set(jahr, monat - 1, tag);
+            try { return c.getTime(); } catch (IllegalArgumentException e) { throw new java.text.ParseException(t, 0); }
+        }
+        @Override public String valueToString(Object value) {
+            return value instanceof Date ? new java.text.SimpleDateFormat("dd.MM.yyyy").format((Date) value) : "";
+        }
+    }
+
+    private static Calendar tagesbeginn(Date d) {
+        Calendar c = Calendar.getInstance();
+        c.setTime(d);
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c;
     }
 
     /** Hinweis statt leerer Tabelle, z. B. bei importierten oder eingegebenen Helden. */
