@@ -915,7 +915,7 @@ public final class PrintPreviewPanel extends JPanel {
         final File target = f;
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         try {
-            PdfWriter.write(sheet, target);
+            PdfWriter.write(sheet, target, (heroName == null || heroName.isEmpty() ? "" : heroName + " – ") + "Heldenbogen");
             int r = JOptionPane.showConfirmDialog(this, "PDF gespeichert:\n" + target.getAbsolutePath() + "\n\nJetzt öffnen?",
                     "Druckvorschau", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
             if (r == JOptionPane.YES_OPTION) {
