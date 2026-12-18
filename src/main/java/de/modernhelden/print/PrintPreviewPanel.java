@@ -135,6 +135,25 @@ public final class PrintPreviewPanel extends JPanel {
         modernTools.add(zoom);
         modernTools.add(Box.createHorizontalStrut(6));
         final JPopupMenu optMenu = new JPopupMenu();
+        // Bogenart: vollständiger Bogen oder Kompaktbogen auf einer Seite (zwei Gestaltungen)
+        final JMenu bogenMenu = new JMenu("Bogen");
+        final ButtonGroup bogenGruppe = new ButtonGroup();
+        String[][] boegen = {{"0", "Vollständiger Bogen (mehrere Seiten)"},
+                {String.valueOf(KompaktBogen.KOMBI), "Kompaktbogen (eine Seite)"}};
+        // Standard ist immer der vollständige Bogen: die Wahl gilt nur bis zum Neustart und wird nicht gespeichert
+        props.put("druck.bogen", "0");
+        boolean kompaktGewaehlt = false;
+        for (String[] b : boegen) {
+            JMenuItem mi = new OffenRadio(b[1], b[0].equals("0") != kompaktGewaehlt);
+            mi.addActionListener(e -> {
+                props.put("druck.bogen", b[0]);
+                if (bogenAbhaengig != null) bogenAbhaengig.run();
+                rebuild();
+            });
+            bogenGruppe.add(mi);
+            bogenMenu.add(mi);
+        }
+        optMenu.add(bogenMenu);
         // Ausrüstungsset für Seite 1 (je Held; wird beim Öffnen des Menüs neu aufgebaut)
         final JMenu setMenu = new JMenu("Ausrüstungsset");
         optMenu.add(setMenu);
@@ -233,6 +252,13 @@ public final class PrintPreviewPanel extends JPanel {
         });
         bildText.add(textWeg);
         optMenu.add(bildText);
+        // im Kompaktbogen wirkungslose Optionen ausgrauen, im vollständigen Bogen wieder freigeben
+        final JMenu[] nurVollstaendig = {texte, umbrueche, bildText};
+        bogenAbhaengig = () -> {
+            boolean kompakt = !"0".equals(props.getOrDefault("druck.bogen", "0").trim());
+            for (JMenu m : nurVollstaendig) m.setEnabled(!kompakt);
+        };
+        bogenAbhaengig.run();
         final JButton optBtn = new JButton("Optionen ▾");
         optBtn.addActionListener(e -> {
             formatAuswahl.run();   // Format des aktuellen Helden anzeigen
@@ -310,6 +336,8 @@ public final class PrintPreviewPanel extends JPanel {
     }
 
     private JMenuItem metaItem;
+    /** graut die Optionen aus, die nur im vollständigen Bogen wirken (bzw. gibt sie wieder frei) */
+    private Runnable bogenAbhaengig;
 
     private void metaMenue() { if (metaItem != null) metaItem.setSelected(meta.isSelected()); }
 
@@ -460,6 +488,7 @@ public final class PrintPreviewPanel extends JPanel {
         o.kommentare = kommentare.isSelected();
         o.notizseite = notes.isSelected();
         o.begleiter = begleiter.isSelected();
+        try { o.bogen = Integer.parseInt(props.getOrDefault("druck.bogen", "0").trim()); } catch (NumberFormatException e) { o.bogen = 0; }
         for (String[] a : ModernSheet.ABSCHNITTE)
             if ("true".equals(props.get("druck.neueSeite." + a[0]))) o.neueSeite.add(a[0]);
         // ohne Aktivierung in der Helden-Software liefert sie keine Meta-Talente – Option dann aus

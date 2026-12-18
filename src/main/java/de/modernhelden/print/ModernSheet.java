@@ -24,6 +24,8 @@ import java.util.List;
 public final class ModernSheet implements Pageable, Printable {
 
     public static final float W = 595.28f, H = 841.89f, M = 34f;
+    /** Seitenrand des Kompaktbogens (20 pt ≈ 7 mm – für übliche Drucker noch sicher bedruckbar) */
+    static final float KM = 20f;
     private static final float BOTTOM = H - M - 16f;
 
     static final Color INK = new Color(0x1e1e1e), MUTED = new Color(0x777777), LINE = new Color(0xdedede),
@@ -38,6 +40,8 @@ public final class ModernSheet implements Pageable, Printable {
         public boolean kommentare = true;
         public boolean metatalente = true;
         public boolean notizseite = true;
+        /** Bogenart: 0 vollständiger Bogen, sonst Kompaktbogen auf einer Seite ({@link KompaktBogen#KOMBI}) */
+        public int bogen = 0;
         /** Portrait-Feld neben der Charakterbeschreibung (mit Bild oder leer zum Zeichnen/Einkleben) */
         public boolean portrait = true;
         public java.awt.image.BufferedImage portraitBild;
@@ -116,6 +120,14 @@ public final class ModernSheet implements Pageable, Printable {
     // ================================================================== Inhalt
 
     private void build() {
+        if (opt.bogen != 0) {
+            // Kompaktbogen: alles auf genau einer Seite (frühere Varianten 1/2 werden zum kombinierten Kompaktbogen)
+            final KompaktBogen kb = new KompaktBogen(d, opt);
+            // schmalere Ränder (7 mm statt 12 mm): mehr Platz und damit größere Schrift auf der einen Seite
+            // ohne Fußzeile: der Inhalt reicht bis zum unteren Rand (Name und Datum stehen im Kopf)
+            pages.get(0).add(new Placed(kb::zeichne, KM, KM, W - 2 * KM, H - 2 * KM));
+            return;
+        }
         header();
         steckbrief();
         space(10);
@@ -2482,7 +2494,8 @@ public final class ModernSheet implements Pageable, Printable {
         g.setColor(WHITE);
         g.fill(new Rectangle2D.Float(0, 0, W, H));
         for (Placed p : pages.get(index)) p.p.paint(g, p.x, p.y, p.w, p.h);
-        // Fußzeile
+        // Fußzeile (nicht im Kompaktbogen: dort stehen Name und Datum im Kopf, die Seite nutzt den Platz)
+        if (opt.bogen != 0) return;
         g.setFont(F.reg(6.5f));
         g.setColor(MUTED);
         float fy = H - M + 6;
