@@ -69,15 +69,27 @@ final class KompaktBogen {
                                 if (kombi(g, x, y, w, h, f, true, false) <= h && !(f > 1.001f && namenGekuerzt)) best = f;
                                 else break;
                             }
-                            // übrigen Platz gleichmäßig auf die Abstände zwischen den Abschnitten verteilen,
-                            // damit die Seite unten bündig mit dem Rand abschließt (wie oben und an den Seiten)
-                            // (steht unten ein Notizblock, füllt er den Rest selbst)
+                            // übrigen Platz nutzen, damit die Seite unten bündig mit dem Rand abschließt:
+                            // zuerst etwas mehr Zeilenabstand in Talenten und Zaubern (besser lesbar), was dann
+                            // noch fehlt, in kleinen Abständen zwischen den Abschnitten – große Lücken oben entstehen
+                            // so nicht mehr (steht unten ein Notizblock, füllt er den Rest selbst)
                             zusatzAbstand = 0;
+                            zeilenZusatz = 0;
                             notizenUnten = false;
                             float rest = h - kombi(g, x, y, w, h, best, true, false);
-                            zusatzAbstand = notizenUnten ? 0 : Math.max(0, Math.min(14, rest / 4));
+                            if (!notizenUnten && rest > 0.5f) {
+                                float lo = 0, hi = Math.min(3f, 0.3f * 9.4f * best);
+                                for (int i = 0; i < 12; i++) {
+                                    zeilenZusatz = (lo + hi) / 2;
+                                    if (kombi(g, x, y, w, h, best, true, false) <= h) lo = zeilenZusatz; else hi = zeilenZusatz;
+                                }
+                                zeilenZusatz = lo;
+                                rest = h - kombi(g, x, y, w, h, best, true, false);
+                                zusatzAbstand = Math.max(0, Math.min(4, rest / 4));
+                            }
                             kombi(g, x, y, w, h, best, true, true);
                             zusatzAbstand = 0;
+                            zeilenZusatz = 0;
                             return;
                         }
                     }
@@ -89,8 +101,13 @@ final class KompaktBogen {
         kombi(g, x, y, w, h, 0.58f, true, true);
     }
 
+    /** dunkleres Grau für kleine Spielwerte (Schwellen der Energien) – besser lesbar im Ausdruck */
+    private static final Color WERT_LEISE = new Color(0x55, 0x55, 0x55);
+
     /** zusätzlicher Abstand zwischen den Abschnitten, damit die Seite unten bündig abschließt */
     private float zusatzAbstand;
+    /** zusätzlicher Zeilenabstand in den Listen (Talente, Zauber), um übrigen Platz zu füllen */
+    private float zeilenZusatz;
     /** wird beim Messen gesetzt, wenn unten ein Notizblock bis zum Rand steht */
     private boolean notizenUnten;
 
@@ -116,6 +133,7 @@ final class KompaktBogen {
         kw.add(new String[]{"INI", d.iniKampf, "im Kampf"});
         kw.add(new String[]{"AW", d.ausweichen, "Ausweichen"});
         kw.add(new String[]{"GS", gs, "Geschw."});
+        for (String[] k : kw) if (k[1] == null || k[1].trim().isEmpty()) k[1] = "–";
         if (zeichnen) zweiGruppen(g, bas, kw, x, y, w, 26);
         y += 26 + 10 + zusatzAbstand;
 
@@ -303,7 +321,7 @@ final class KompaktBogen {
                     g.setFont(F.bold(6.2f));
                     g.setColor(MUTED);
                     g.drawString("WEITERE NOTIZEN", x + 2, y + 9);
-                    g.setColor(LINE);
+                    g.setColor(LINE.darker());
                     for (float ly = unten - 0.5f; ly >= y + 11 + 13 - 0.01f; ly -= 13) g.draw(new Line2D.Float(x, ly, x + w, ly));
                 }
                 return y - y0 - (zeichnen && unten - y >= 11 + 13 + 13 ? 0 : nachlauf);
@@ -311,14 +329,14 @@ final class KompaktBogen {
             notizenUnten = true;
             if (zeichnen) {
                 ueberschrift(g, "Notizen", "", x, y, w, true);
-                g.setColor(LINE);
+                g.setColor(LINE.darker());
                 // vom unteren Rand aus nach oben: die letzte Linie liegt genau am Rand (gleicher Rand wie oben/seitlich)
                 for (float ly = unten - 0.5f; ly >= y + 19 + 14 - 0.01f; ly -= NOTIZ_ABSTAND) g.draw(new Line2D.Float(x, ly, x + w, ly));
             }
             return y - y0 + min;
         }
         if (zeichnen) {
-            g.setColor(LINE);
+            g.setColor(LINE.darker());
             for (float ly = unten - 0.5f; ly >= notizOben + 2 + 14 - 0.01f; ly -= NOTIZ_ABSTAND)
                 g.draw(new Line2D.Float(ly < magUnten ? notizX : x, ly, x + w, ly));
         }
@@ -346,7 +364,11 @@ final class KompaktBogen {
             g.setFont(F.bold(gr));
             while (gr > 7 && g.getFontMetrics().stringWidth(k[1]) > tw - 8) { gr -= 0.5f; g.setFont(F.bold(gr)); }
             g.setColor(INK);
-            center(g, k[1], tx, tw, y + h * 0.66f);
+            // in schmalen Kacheln den Wert rechts neben die Beschriftung rücken (sonst liest man „INI11“)
+            float lw = g.getFontMetrics(F.bold(6.2f)).stringWidth(k[0]) + 4.5f + 2.5f;
+            float vw = g.getFontMetrics().stringWidth(k[1]);
+            if (tx + (tw - vw) / 2 < tx + lw) g.drawString(k[1], Math.min(tx + lw, tx + tw - vw - 2), y + h * 0.66f);
+            else center(g, k[1], tx, tw, y + h * 0.66f);
             // Unterschrift in lesbarer Größe: lieber gekürztes ganzes Wort als „…“, notfalls weglassen
             g.setFont(F.reg(6f));
             g.setColor(MUTED);
@@ -392,11 +414,21 @@ final class KompaktBogen {
             g.drawString(ws, tx0, y + 7.5f);
             tx0 += g.getFontMetrics().stringWidth(ws) + 5;
         }
-        g.setFont(F.reg(6.4f));
-        g.setColor(MUTED);
-        g.drawString(fit(g, "je Zone ankreuzen", x + w - tx0), tx0, y + 7.5f);
         float gap = 4, tw = (w - gap * 3) / 4, th = wundKachel(w), b = 10;
         boolean einzeilig = th < 20;
+        // passt „RS 4“ nicht bei jeder Zone, überall nur die Zahl (einheitlich) und oben ein Hinweis darauf
+        boolean nurZahl = false, rsDa = false;
+        for (String[] zz : zonen) {
+            String rs = d.zonen.get(zz[1]);
+            if (rs == null || rs.isEmpty()) continue;
+            if (!rs.trim().equals("0")) rsDa = true;
+            float zw = g.getFontMetrics(F.bold(6.2f)).stringWidth(zz[0].toUpperCase(Locale.GERMAN));
+            float rr = einzeilig ? tw - 4 - 3 * b - 2 * 2.5f - 4 : tw - 4;
+            if (4 + zw + 4 + g.getFontMetrics(F.reg(6f)).stringWidth("RS " + rs) > rr) nurZahl = true;
+        }
+        g.setFont(F.reg(6.4f));
+        g.setColor(MUTED);
+        g.drawString(fit(g, rsDa && nurZahl ? "je Zone ankreuzen · Zahl = Zonen-RS" : "je Zone ankreuzen", x + w - tx0), tx0, y + 7.5f);
         for (int i = 0; i < zonen.length; i++) {
             float tx = x + (i % 4) * (tw + gap), ty = y + 12 + (i / 4) * (th + gap);
             g.setColor(FILL);
@@ -408,12 +440,15 @@ final class KompaktBogen {
             g.drawString(zl, tx + 4, lb);
             String rs = d.zonen.get(zonen[i][1]);
             float bx = einzeilig ? tx + tw - 4 - 3 * b - 2 * 2.5f : tx + 4, by = einzeilig ? ty + 3 : ty + 11;
-            if (rs != null && !rs.isEmpty()) {
+            // ohne Rüstung (überall 0) keine Zahlen – die sähen sonst wie Wundenzähler aus
+            if (rsDa && rs != null && !rs.isEmpty()) {
                 float zw = g.getFontMetrics().stringWidth(zl);
                 g.setFont(F.reg(6f));
+                g.setColor(WERT_LEISE);
                 String rt = "RS " + rs;
                 float rr = einzeilig ? bx - 4 : tx + tw - 4;
-                if (tx + 4 + zw + 4 + g.getFontMetrics().stringWidth(rt) <= rr) right(g, rt, rr, lb);
+                if (nurZahl) rt = rs;
+                if (tx + 4 + zw + 3 + g.getFontMetrics().stringWidth(rt) <= rr) right(g, rt, rr, lb);
             }
             for (int k = 0; k < 3; k++) {
                 g.setColor(WHITE);
@@ -430,11 +465,13 @@ final class KompaktBogen {
         if (d.ruestungen.isEmpty()) return 0;
         List<String> teile = new ArrayList<>();
         for (SheetData.Ruestung r : d.ruestungen)
-            teile.add(r.name + (r.rs.isEmpty() || "*".equals(r.rs) ? "" : " (RS " + r.rs + (r.be.isEmpty() ? "" : ", BE " + r.be) + ")"));
+            teile.add(r.name + (r.rs.isEmpty() || "*".equals(r.rs) ? "" : "\u00A0(RS\u00A0" + r.rs + (r.be.isEmpty() ? "" : ",\u00A0BE\u00A0" + r.be) + ")"));
         String typ = "RÜSTUNG";
         g.setFont(F.bold(6.2f));
         float tx = x + 2 + g.getFontMetrics().stringWidth(typ) + 5;
-        List<String> zeilen = wrap(g, String.join(" · ", teile), F.reg(7.6f), x + w - tx);
+        List<String> zeilen = new ArrayList<>();
+        for (String z : wrap(g, String.join(" · ", teile), F.reg(7.6f), x + w - tx))
+            zeilen.add(z.replaceAll("\\s*·$", "").replaceAll("^·\\s*", ""));
         if (zeilen.size() > 2) {
             StringBuilder zweite = new StringBuilder(zeilen.get(1));
             for (int i = 2; i < zeilen.size(); i++) zweite.append(' ').append(zeilen.get(i));
@@ -453,6 +490,14 @@ final class KompaktBogen {
     }
 
     /** Kopf wie bei den Kacheln, mit dem Steckbrief als dritter Zeile. */
+    /** Zeichen, die die Schrift nicht kennt (sonst Ersatzkästchen), weglassen. */
+    private static String darstellbar(Font f, String t) {
+        if (f.canDisplayUpTo(t) < 0) return t;
+        StringBuilder b = new StringBuilder();
+        t.codePoints().forEach(c -> { if (f.canDisplay(c)) b.appendCodePoint(c); });
+        return b.toString().replaceAll("\\s+", " ").trim();
+    }
+
     private float kopfKombi(Graphics2D g, float x, float y, float w, boolean zeichnen) {
         List<String[]> st = steckbrief();
         // immer drei Zeilen: rechts unter den AP steht das Datum des Ausdrucks (statt in der Fußzeile);
@@ -462,9 +507,12 @@ final class KompaktBogen {
         // Name und Herkunft dürfen bis kurz vor die AP-Angaben reichen (so breit, wie diese tatsächlich sind)
         float apW = g.getFontMetrics(F.bold(12.5f)).stringWidth(d.apGesamt + " AP") + 14;
         float freiW = g.getFontMetrics(F.reg(8)).stringWidth(d.apFrei + " AP frei") + 14;
-        g.setFont(F.bold(16));
+        String name = darstellbar(F.bold(16), d.name.trim().isEmpty() ? "Unbenannter Held" : d.name.trim());
+        float ng = 16;
+        g.setFont(F.bold(ng));
+        while (ng > 12 && g.getFontMetrics().stringWidth(name) > w - apW) { ng -= 0.5f; g.setFont(F.bold(ng)); }
         g.setColor(INK);
-        g.drawString(fit(g, d.name.trim().isEmpty() ? "Unbenannter Held" : d.name, w - apW), x, y + 11.5f);
+        g.drawString(fit(g, name, w - apW), x, y + 11.5f);
         g.setFont(F.reg(8.4f));
         g.setColor(MUTED);
         // Tarnidentität hinter der Profession (wie im vollständigen Bogen) – in der Steckbriefzeile wäre sie neben dem
@@ -473,7 +521,7 @@ final class KompaktBogen {
                 d.tarnidentitaet.trim().isEmpty() ? "" : "Tarnidentität: " + d.tarnidentitaet.trim());
         g.drawString(fit(g, sub, w - freiW), x, y + 24.5f);
         // Datum rechts in der dritten Zeile; der Steckbrief endet davor
-        String stand = "Stand " + new java.text.SimpleDateFormat("dd.MM.yyyy").format(new java.util.Date());
+        String stand = "Gedruckt " + new java.text.SimpleDateFormat("dd.MM.yyyy").format(new java.util.Date());
         g.setFont(F.reg(7.4f));
         g.setColor(MUTED);
         right(g, stand, x + w, y + 35.5f);
@@ -527,10 +575,10 @@ final class KompaktBogen {
                 g.setColor(ACCENT.darker());
                 g.drawString(e.get(i)[0], x + 7, cy + m + 11);
                 g.setFont(F.reg(6.5f));
-                g.setColor(MUTED);
+                g.setColor(WERT_LEISE);
                 String unter = e.get(i)[2];
                 if (unter.isEmpty()) unter = "AE".equals(e.get(i)[0]) && !d.aspReg.trim().isEmpty() ? "Reg. " + d.aspReg.trim()
-                        : langName(e.get(i)[0]);
+                        : "";   // kein Langname als Unterzeile („KE – Karmaenergie“ sagt nichts Neues)
                 if (g.getFontMetrics().stringWidth(unter) > w * 0.53f - 34) unter = unter.replace(" · ", "  ");
                 g.drawString(fit(g, unter, w * 0.53f - 34), x + 7, cy + m + 20.5f);
                 float bw = w * 0.47f, bx = x + w - bw - 4;
@@ -570,13 +618,14 @@ final class KompaktBogen {
                 right(g, e.get(i)[1], cx + cw - 6, cy + 12.5f);
                 float mx = cx + cw - 6 - g.getFontMetrics().stringWidth(e.get(i)[1]) - 4;
                 g.setFont(F.reg(6.5f));
-                g.setColor(MUTED);
+                g.setColor(WERT_LEISE);
                 String unter = e.get(i)[2];
                 if (unter.isEmpty()) unter = "AE".equals(e.get(i)[0]) && !d.aspReg.trim().isEmpty() ? "Reg. " + d.aspReg.trim()
-                        : langName(e.get(i)[0]);
+                        : "";   // kein Langname als Unterzeile („KE – Karmaenergie“ sagt nichts Neues)
                 unter = unter.replace(" · ", "  ");   // im Raster einheitlich ohne Trennpunkte
                 if (g.getFontMetrics().stringWidth(unter) > mx - lx) unter = unter.replace("  ", " ").replace("½ ", "½").replace("⅓ ", "⅓").replace("¼ ", "¼");
-                g.drawString(fit(g, unter, mx - lx), lx, cy + 11.5f);
+                String us = fit(g, unter, mx - lx);
+                g.drawString(us, lx, cy + 11.5f);
                 float by = cy + 16.5f, bh = kh - 20.5f;
                 g.setColor(WHITE);
                 g.fill(new RoundRectangle2D.Float(cx + 5, by, cw - 10, bh, 5, 5));
@@ -591,16 +640,6 @@ final class KompaktBogen {
         return reihen == 0 ? 0 : reihen * (kh + gap) - gap;
     }
 
-    private static String langName(String k) {
-        switch (k) {
-            case "LE": return "Lebensenergie";
-            case "AU": return "Ausdauer";
-            case "AE": return "Astralenergie";
-            case "KE": return "Karmaenergie";
-            default: return "";
-        }
-    }
-
     /**
      * Vorteile, Nachteile, SF (etwas luftiger gesetzt); dazu (wenn Platz ist) Ausrüstung ohne die schon im Kampfteil
      * genannten Stücke, höchstens drei Zeilen, und Begleiter.
@@ -610,6 +649,8 @@ final class KompaktBogen {
         for (SheetData.Eintrag e : d.vorteile) (e.nachteil ? nach : vor).add(name(e));
         for (SheetData.Eintrag e : d.sf) sf.add(name(e));
         List<String[]> abs = new ArrayList<>();
+        // Einträge von Ausrüstung und Begleitern als Liste (Namen können selbst Kommas enthalten)
+        Map<String, List<String>> listen = new HashMap<>();
         abs.add(new String[]{"Vorteile", String.join(", ", vor), "0"});
         abs.add(new String[]{"Nachteile", String.join(", ", nach), "0"});
         abs.add(new String[]{"Sonderfertigkeiten", String.join(", ", sf), "0"});
@@ -632,15 +673,52 @@ final class KompaktBogen {
             }
             abs.add(new String[]{"Ausrüstung", String.join(", ", aus), String.valueOf(ausZeilen)});
             abs.add(new String[]{"Begleiter", String.join(", ", beg), "2"});
+            listen.put("Ausrüstung", aus);
+            listen.put("Begleiter", beg);
         }
         float h = 0;
         for (String[] t : abs) {
             boolean ausruestung = "Ausrüstung".equals(t[0]);
             // Ausrüstung mit Schreiblinie zum Nachtragen – auch ohne Gegenstände (dann eine leere Zeile)
             if (t[1].isEmpty() && !(ausruestung && opt.notizseite)) continue;
+            eintragsListe = listen.get(t[0]);
             h += absatzKombi(g, t[0], t[1], x, y + h, w, s, Integer.parseInt(t[2]), zeichnen, ausruestung && opt.notizseite) + 4 * s;
+            eintragsListe = null;
         }
         return h;
+    }
+
+    /** Einträge des gerade gesetzten Absatzes, falls als Liste bekannt (sonst wird an „, “ getrennt). */
+    private List<String> eintragsListe;
+
+    /** Text umbrechen; die erste Zeile ist um die Beschriftung ({@code lbw}) kürzer. */
+    private static List<String> umbrechen(Graphics2D g, String text, Font tf, float w, float lbw) {
+        List<String> zeilen = new ArrayList<>();
+        String rest = text;
+        List<String> erste = wrap(g, rest, tf, w - lbw);
+        if (!erste.isEmpty()) {
+            zeilen.add(erste.get(0));
+            rest = rest.substring(Math.min(rest.length(), erste.get(0).length())).trim();
+            if (!rest.isEmpty()) zeilen.addAll(wrap(g, rest, tf, w));
+        }
+        return zeilen;
+    }
+
+    /** Einträge einer Aufzählung „a, b (c, d), e“ – Kommas in Klammern trennen nicht. */
+    private static List<String> eintraegeOben(String text) {
+        List<String> l = new ArrayList<>();
+        int tiefe = 0, start = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '(' || c == '[') tiefe++;
+            else if ((c == ')' || c == ']') && tiefe > 0) tiefe--;
+            else if (c == ',' && tiefe == 0 && i + 1 < text.length() && text.charAt(i + 1) == ' ') {
+                l.add(text.substring(start, i).trim());
+                start = i + 2;
+            }
+        }
+        l.add(text.substring(start).trim());
+        return l;
     }
 
     /** Wie {@link #absatz}, mit etwas mehr Zeilenabstand und auf Wunsch höchstens {@code max} Zeilen (dann „…“). */
@@ -657,23 +735,28 @@ final class KompaktBogen {
         Font lf = F.bold(Math.max(6f, 6.4f * s)), tf = F.reg(7.6f * s);
         float lh = 10.6f * s;
         float lbw = g.getFontMetrics(lf).stringWidth(label.toUpperCase(Locale.GERMAN)) + 5;
-        List<String> zeilen = new ArrayList<>();
-        String rest = text;
-        List<String> erste = wrap(g, rest, tf, w - lbw);
-        if (!erste.isEmpty()) {
-            zeilen.add(erste.get(0));
-            rest = rest.substring(Math.min(rest.length(), erste.get(0).length())).trim();
-            if (!rest.isEmpty()) zeilen.addAll(wrap(g, rest, tf, w));
-        }
+        List<String> zeilen = umbrechen(g, text, tf, w, lbw);
         boolean gekuerzt = false;
         if (max > 0 && zeilen.size() > max) {
             gekuerzt = true;
-            zeilen = new ArrayList<>(zeilen.subList(0, max));
-            String l = zeilen.get(max - 1);
-            FontMetrics fm = g.getFontMetrics(tf);
-            float bw = max == 1 ? w - lbw : w;
-            while (l.contains(" ") && fm.stringWidth(l + " …") > bw) l = l.substring(0, l.lastIndexOf(' '));
-            zeilen.set(max - 1, l.replaceAll("[,\\s]+$", "") + " …");
+            // möglichst an einer Eintragsgrenze kürzen (nicht mitten in „(Pferd: …“) und sagen, wie viele fehlen
+            List<String> eintraege = eintragsListe != null ? eintragsListe : eintraegeOben(text);
+            List<String> passend = null;
+            for (int k = eintraege.size() - 1; k >= 1 && passend == null; k--) {
+                int fehlt = eintraege.size() - k;
+                String t = String.join(", ", eintraege.subList(0, k)) + " … (+" + fehlt + (fehlt == 1 ? " weiterer)" : " weitere)");
+                List<String> z = umbrechen(g, t, tf, w, lbw);
+                if (z.size() <= max) passend = z;
+            }
+            if (passend != null) zeilen = passend;
+            else {
+                zeilen = new ArrayList<>(zeilen.subList(0, max));
+                String l = zeilen.get(max - 1);
+                FontMetrics fm = g.getFontMetrics(tf);
+                float bw = max == 1 ? w - lbw : w;
+                while (l.contains(" ") && fm.stringWidth(l + " …") > bw) l = l.substring(0, l.lastIndexOf(' '));
+                zeilen.set(max - 1, l.replaceAll("[,\\s]+$", "") + " …");
+            }
         }
         if (zeichnen) {
             g.setFont(lf);
@@ -746,7 +829,7 @@ final class KompaktBogen {
     private float kampfTabellen(Graphics2D g, float x, float y, float w, boolean zeichnen) {
         float y0 = y;
         List<String[]> nk = new ArrayList<>();
-        for (SheetData.Nahkampfwaffe n : d.nahkampf) nk.add(new String[]{n.name, n.at, n.pa, n.tp, n.ini, distanz(n.dk)});
+        for (SheetData.Nahkampfwaffe n : d.nahkampf) nk.add(new String[]{n.name, n.at, n.pa, n.tp + (n.ausdauer ? " (A)" : ""), n.ini, distanz(n.dk)});
         if (!d.raufenAt.isEmpty()) nk.add(new String[]{"Raufen", d.raufenAt, d.raufenPa, d.raufenTp, "", "H"});
         if (!d.ringenAt.isEmpty()) nk.add(new String[]{"Ringen", d.ringenAt, d.ringenPa, d.ringenTp, "", "H"});
         float[] sp = {0, 0.48f, 0.58f, 0.68f, 0.84f, 0.92f, 1f};
@@ -756,7 +839,8 @@ final class KompaktBogen {
             int belegt = 0;
             for (SheetData.Talent t : d.talente)
                 if (("Raufen".equals(t.name) || "Ringen".equals(t.name)) && !t.at.isEmpty()) {
-                    leer.add(new String[]{t.name, t.at, t.pa, "", "", "H"});
+                    String tp = "Raufen".equals(t.name) ? d.raufenTp : d.ringenTp;
+                    leer.add(new String[]{t.name, t.at, t.pa, tp.trim().isEmpty() ? "–" : tp, "–", "H"});
                     belegt++;
                 }
             for (int i = 0; i < 3; i++) leer.add(new String[]{"", "", "", "", "", ""});
@@ -778,9 +862,16 @@ final class KompaktBogen {
         if (!nk.isEmpty()) y += tabelle(g, new String[]{"Nahkampf", "AT", "PA", "TP", "INI", "DK"}, nk, sp, x, y, w, zeichnen);
         if (!d.fernkampf.isEmpty()) {
             List<String[]> fk = new ArrayList<>();
-            for (SheetData.Fernkampfwaffe f : d.fernkampf) fk.add(new String[]{f.name, f.fk, f.tp, f.reichweite});
+            boolean lz = false;
+            for (SheetData.Fernkampfwaffe f : d.fernkampf) if (!f.laden.trim().isEmpty()) lz = true;
+            for (SheetData.Fernkampfwaffe f : d.fernkampf)
+                fk.add(lz ? new String[]{f.name, f.fk, f.laden.trim().isEmpty() ? "–" : f.laden.trim(), f.tp, f.reichweite}
+                        : new String[]{f.name, f.fk, f.tp, f.reichweite});
             if (!nk.isEmpty()) y += 4;
-            y += tabelle(g, new String[]{"Fernkampf", "FK", "TP", "Reichweite"}, fk, new float[]{0, 0.48f, 0.58f, 0.72f, 1f}, x, y, w, zeichnen);
+            // mit Ladezeit (LZ) steht TP genau unter der TP-Spalte des Nahkampfs
+            if (lz) y += tabelle(g, new String[]{"Fernkampf", "FK", "LZ", "TP", "Reichweite"}, fk,
+                    new float[]{0, 0.48f, 0.58f, 0.68f, 0.84f, 1f}, x, y, w, zeichnen);
+            else y += tabelle(g, new String[]{"Fernkampf", "FK", "TP", "Reichweite"}, fk, new float[]{0, 0.48f, 0.58f, 0.72f, 1f}, x, y, w, zeichnen);
         }
         if (!d.schilde.isEmpty()) {
             y += 3;
@@ -869,6 +960,8 @@ final class KompaktBogen {
         boolean forts;
         /** Eigenschaftswerte zur Probe („14/13/15“) bzw. Komplexität bei Sprachen; im Kopf die Spaltenüberschrift (nur Kombi) */
         String werte = "";
+        /** schmale Wertespalte (Komplexität bei Sprachen/Schriften: nur ein, zwei Ziffern) */
+        boolean schmal;
         Zeile(boolean kopf, String a, String b, String c) { this.kopf = kopf; this.a = a; this.b = b; this.c = c; }
     }
 
@@ -888,19 +981,32 @@ final class KompaktBogen {
             Zeile kopf = new Zeile(true, gruppe(e.getKey()), kampf ? "AT/PA" : "Probe", "TaW");
             // wie im vollständigen Bogen: Werte der Eigenschaften neben der Probe, bei Sprachen/Schriften die Komplexität
             if (!kampf) kopf.werte = sprache ? "Kompl." : "Werte";
+            kopf.schmal = sprache;
             z.add(kopf);
             for (SheetData.Talent t : e.getValue()) {
                 String b = kampf ? (t.at.isEmpty() ? "" : t.at + (t.pa.isEmpty() ? "" : "/" + t.pa)) : t.probe;
                 Zeile tz = new Zeile(false, t.name, b, String.valueOf(t.wert));
                 if (!t.spez.isEmpty()) tz.zusatz = "(" + t.spez + ")";
+                // effektive Behinderung – auch bei Kampftalenten: deren AT/PA enthalten die eBE noch nicht
+                if (!t.be.trim().isEmpty())
+                    tz.zusatz = (tz.zusatz + " " + t.be.trim().replace("BEx", "BE×").replace("->", "→")).trim();
                 if (!kampf) {
                     String wv = (sprache ? t.k : t.probenwerte).trim();
                     tz.werte = wv.isEmpty() ? " " : wv;   // Spalte auch ohne Werte freihalten (bleibt bündig zum Kopf)
+                    tz.schmal = sprache;
                 }
                 z.add(tz);
             }
         }
         return z;
+    }
+
+    /** Bei „Eigenschaft nach Wahl“ (Probe „**“) liefert Helden den Wert 0 – stattdessen „–“ zeigen. */
+    private static String ohneWahlWert(String probe, String werte) {
+        String[] p = probe.split("/"), w = werte.split("/");
+        if (p.length != w.length) return werte;
+        for (int i = 0; i < p.length; i++) if (p[i].trim().equals("**")) w[i] = "–";
+        return String.join("/", w);
     }
 
     private List<Zeile> magieZeilen() {
@@ -911,7 +1017,7 @@ final class KompaktBogen {
             z.add(zk);
             for (SheetData.Zauber sp : d.zauber) {
                 Zeile zz = new Zeile(false, sp.name, sp.probe, String.valueOf(sp.wert));
-                zz.werte = sp.probenwerte.trim().isEmpty() ? " " : sp.probenwerte.trim();
+                zz.werte = sp.probenwerte.trim().isEmpty() ? " " : ohneWahlWert(sp.probe, sp.probenwerte.trim());
                 z.add(zz);
             }
         }
@@ -931,11 +1037,27 @@ final class KompaktBogen {
 
     /** Verteilt die Zeilen gleichmäßig auf Spalten (Gruppenköpfe nie allein am Spaltenende) und gibt die Höhe zurück. */
     private float fluss(Graphics2D g, List<Zeile> z, float x, float y, float w, int spalten, float s, boolean zeichnen) {
-        float lh = 9.4f * s, kh = 13.5f * s, gap = 12;
+        float lh = 9.4f * s + zeilenZusatz, kh = 13.5f * s + zeilenZusatz, gap = 12;
         float gesamt = 0;
         for (Zeile r : z) gesamt += r.kopf ? kh : lh;
         float ziel = gesamt / spalten;
         ziel = Math.max(ziel, kh + 7 * lh);   // kurze Listen nicht auf viele Spalten zerstreuen
+        // Spalten ausgleichen: kleinste Zielhöhe suchen, bei der die letzte Spalte nicht länger wird als die übrigen
+        // (sonst bleibt unter den ersten Spalten viel Platz frei, während die letzte bis zum Rand reicht)
+        if (spalten > 1 && spaltenHoehe(z, ziel, spalten, lh, kh, true) > ziel + lh * 0.5f) {
+            float lo = ziel, hi = gesamt + kh * spalten;
+            for (int i = 0; i < 14; i++) {
+                float m = (lo + hi) / 2;
+                if (spaltenHoehe(z, m, spalten, lh, kh, true) > m + lh * 0.5f) lo = m; else hi = m;
+            }
+            // unter den passenden Zielen das mit der kleinsten höchsten Spalte
+            float bestZ = hi, bestH = spaltenHoehe(z, hi, spalten, lh, kh, false);
+            for (float m = ziel; m < hi; m += lh / 2) {
+                float hm = spaltenHoehe(z, m, spalten, lh, kh, false);
+                if (hm < bestH - 0.01f) { bestH = hm; bestZ = m; }
+            }
+            ziel = bestZ;
+        }
         float cw = (w - gap * (spalten - 1)) / spalten;
         if (!zeichnen) {
             g.setFont(F.reg(7.4f * s));
@@ -946,8 +1068,8 @@ final class KompaktBogen {
         for (int i = 0; i < z.size(); i++) {
             Zeile r = z.get(i);
             float rh = r.kopf ? kh : lh;
-            float mitFolger = rh + (r.kopf && i + 1 < z.size() ? lh : 0);
-            if (cy > 0 && spalte < spalten - 1 && cy + mitFolger > ziel + lh * 0.5f) {
+            float mitFolger = rh + folgeZeilen(z, i) * lh;
+            if (cy > 0 && spalte < spalten - 1 && cy + mitFolger > ziel + lh * 0.5f && !einzelnerRest(z, i)) {
                 hoechste = Math.max(hoechste, cy);
                 spalte++;
                 cy = 0;
@@ -959,6 +1081,7 @@ final class KompaktBogen {
                         Zeile fz = new Zeile(true, kz.a, kz.b, kz.c);
                         fz.forts = true;
                         fz.werte = kz.werte;
+                        fz.schmal = kz.schmal;
                         if (zeichnen) zeile(g, fz, x + spalte * (cw + gap), y, cw, kh, s);
                         cy = kh;
                         break;
@@ -972,6 +1095,41 @@ final class KompaktBogen {
         return Math.max(hoechste, cy);
     }
 
+    /**
+     * Dieselbe Spaltenaufteilung wie in {@link #fluss}, nur gemessen: Höhe der letzten Spalte ({@code letzte}) oder
+     * der höchsten Spalte.
+     */
+    private static float spaltenHoehe(List<Zeile> z, float ziel, int spalten, float lh, float kh, boolean letzte) {
+        int spalte = 0;
+        float cy = 0, hoechste = 0;
+        for (int i = 0; i < z.size(); i++) {
+            Zeile r = z.get(i);
+            float rh = r.kopf ? kh : lh;
+            float mitFolger = rh + folgeZeilen(z, i) * lh;
+            if (cy > 0 && spalte < spalten - 1 && cy + mitFolger > ziel + lh * 0.5f && !einzelnerRest(z, i)) {
+                hoechste = Math.max(hoechste, cy);
+                spalte++;
+                cy = 0;
+                if (!r.kopf) for (int k = i - 1; k >= 0; k--) if (z.get(k).kopf) { cy = kh; break; }
+            }
+            cy += rh;
+        }
+        return letzte ? cy : Math.max(hoechste, cy);
+    }
+
+    /** Letzte Zeile einer Gruppe direkt nach einer anderen ihrer Zeilen: nicht allein in die nächste Spalte schieben. */
+    private static boolean einzelnerRest(List<Zeile> z, int i) {
+        return !z.get(i).kopf && i > 0 && !z.get(i - 1).kopf && (i + 1 >= z.size() || z.get(i + 1).kopf);
+    }
+
+    /** Ein Gruppenkopf bleibt mit bis zu zwei folgenden Zeilen zusammen (keine einzelne Zeile unten in der Spalte). */
+    private static int folgeZeilen(List<Zeile> z, int i) {
+        if (!z.get(i).kopf) return 0;
+        int n = 0;
+        for (int k = i + 1; k < z.size() && n < 2 && !z.get(k).kopf; k++) n++;
+        return n;
+    }
+
     /** Zahl der Spalten, die der letzte Aufruf von {@link #fluss} belegt hat. */
     private int spaltenBenutzt;
 
@@ -979,10 +1137,20 @@ final class KompaktBogen {
     private boolean namenGekuerzt;
 
     /** Platz für den Namen einer Listenzeile – dieselbe Rechnung wie in {@link #zeile} (nur Kombi). */
+    /** Behinderungsteil eines Zeilenzusatzes („BE×2“), sonst leer. */
+    private static String beZusatz(String z) {
+        int i = z.lastIndexOf("BE");
+        if (i < 0) return "";
+        int start = z.lastIndexOf(' ', i);
+        String t = z.substring(start < 0 ? 0 : start + 1).trim();
+        // „0→BE“, „-/BE“ usw.: vom letzten Leerzeichen vor dem „BE“-Teil an
+        return t.startsWith("(") ? "" : t;
+    }
+
     private float nameBreite(Zeile r, float w, float s) {
         float wertW = 16 * s;
         float probeW = (r.b.equals("AT/PA") || r.b.matches("\\d+(/\\d+)?")) ? Math.max(25 * s, 22) : Math.max(38 * s, 34);
-        if (!r.werte.isEmpty()) { wertW += Math.max(32 * s, 30); probeW += 3; }
+        if (!r.werte.isEmpty()) { wertW += r.schmal ? Math.max(22 * s, 21) : Math.max(32 * s, 30); probeW += 3; }
         if (r.b.isEmpty() && r.c.isEmpty()) return w;
         return r.b.isEmpty() ? w - wertW - 3 : w - wertW - probeW - 3;
     }
@@ -994,7 +1162,7 @@ final class KompaktBogen {
         float probeW = (r.b.equals("AT/PA") || r.b.matches("\\d+(/\\d+)?")) ? Math.max(25 * s, 22) : Math.max(38 * s, 34);
         // Spalte mit den Eigenschaftswerten zur Probe (zwischen Probe und TaW/ZfW)
         if (!r.werte.isEmpty()) {
-            wertW += Math.max(32 * s, 30);
+            wertW += r.schmal ? Math.max(22 * s, 21) : Math.max(32 * s, 30);
             probeW += 3;   // etwas Luft zwischen Probe („MU/KL/CH“) und Werten
         }
         final float werteX = x + w - (!r.werte.isEmpty() ? wertW : 0);
@@ -1004,19 +1172,33 @@ final class KompaktBogen {
             g.setColor(ACCENT);
             // passt der Gruppenname nicht, lieber eine kurze ganze Form als ein abgeschnittenes Wort
             String kt = r.a;
-            if (g.getFontMetrics().stringWidth(kt) > w - wertW - probeW - 2) kt = kurzerGruppenname(kt);
-            kt = fit(g, kt, w - wertW - probeW);
+            if (g.getFontMetrics().stringWidth(kt) > w - wertW - probeW - 5) kt = kurzerGruppenname(kt);
+            float grenze = x + w - wertW - probeW - 5;
+            float fw = g.getFontMetrics(F.reg(Math.max(6f, 5.6f * s))).stringWidth("Forts.");
+            // fortgesetzte Gruppe: „Forts.“ nicht einfach weglassen – erst die kurze Form des Gruppennamens versuchen
+            if (r.forts && x + g.getFontMetrics().stringWidth(kt) + 3 * s + fw >= grenze) {
+                String k2 = kurzerGruppenname(r.a);
+                if (x + g.getFontMetrics().stringWidth(k2) + 3 * s + fw < grenze) kt = k2;
+            }
+            kt = fit(g, kt, w - wertW - probeW - 4);
             g.drawString(kt, x, y + h - 4 * s);
             if (r.forts) {
                 float fx = x + g.getFontMetrics().stringWidth(kt) + 3 * s;
                 g.setFont(F.reg(Math.max(6f, 5.6f * s)));
                 g.setColor(MUTED);
-                if (fx + g.getFontMetrics().stringWidth("Forts.") < x + w - wertW - probeW - 2) g.drawString("Forts.", fx, y + h - 4 * s);
+                if (fx + fw < grenze) g.drawString("Forts.", fx, y + h - 4 * s);
             }
             g.setFont(F.bold(Math.max(5.8f, 5.4f * s)));
             g.setColor(MUTED);
             if (!r.b.isEmpty()) g.drawString(r.b.toUpperCase(Locale.GERMAN), x + w - wertW - probeW, y + h - 4 * s);
-            if (!r.werte.isEmpty()) g.drawString(r.werte.toUpperCase(Locale.GERMAN), werteX, y + h - 4 * s);
+            if (!r.werte.isEmpty()) {
+                // schmale Spalte: „KOMPL.“ darf nicht an „TAW“ stoßen – dann kürzer
+                float frei = x + w - g.getFontMetrics().stringWidth(r.c.toUpperCase(Locale.GERMAN)) - 3 - werteX;
+                String wk = r.werte.toUpperCase(Locale.GERMAN);
+                for (String alt : new String[]{"KPL.", "K."})
+                    if (g.getFontMetrics().stringWidth(wk) > frei && "KOMPL.".equals(r.werte.toUpperCase(Locale.GERMAN))) wk = alt;
+                g.drawString(wk, werteX, y + h - 4 * s);
+            }
             if (!r.c.isEmpty()) right(g, r.c.toUpperCase(Locale.GERMAN), x + w, y + h - 4 * s);
             g.setColor(LINE);
             g.draw(new Line2D.Float(x, y + h - 1.5f * s, x + w, y + h - 1.5f * s));
@@ -1030,17 +1212,29 @@ final class KompaktBogen {
             return;
         }
         float nameW = r.b.isEmpty() ? w - wertW - 3 : w - wertW - probeW - 3;
-        String nm = fit(g, r.a, nameW);
+        // eine reine Behinderungsangabe ist ein Spielwert: lieber den Namen kürzen als „BE×2“ weglassen
+        String beZ = beZusatz(r.zusatz);
+        float beW = beZ.isEmpty() ? 0 : g.getFontMetrics(F.reg(Math.max(6f, 5.9f * s))).stringWidth(beZ) + 2.5f * s;
+        String nm = g.getFontMetrics().stringWidth(r.a) + beW > nameW && !beZ.isEmpty() ? fit(g, r.a, nameW - beW) : fit(g, r.a, nameW);
         g.drawString(nm, x, base);
         if (!r.zusatz.isEmpty()) {
             float zx = x + g.getFontMetrics().stringWidth(nm) + 2.5f * s;
             g.setFont(F.reg(Math.max(6f, 5.9f * s)));
             g.setColor(MUTED);
-            g.drawString(fit(g, r.zusatz, x + nameW - zx), zx, base);
+            // passt der Zusatz nicht ganz: Spezialisierung kürzen, die Behinderung aber vollständig behalten
+            String zs = r.zusatz;
+            if (g.getFontMetrics().stringWidth(zs) > x + nameW - zx && zs.startsWith("(") && !beZ.isEmpty()) {
+                String sp = zs.substring(0, zs.length() - beZ.length()).trim();
+                float bw = g.getFontMetrics().stringWidth(" " + beZ);
+                sp = fit(g, sp, x + nameW - zx - bw);
+                zs = sp.isEmpty() || sp.equals("…") ? beZ : sp + " " + beZ;
+            }
+            if (!zs.isEmpty()) g.drawString(fit(g, zs, x + nameW - zx), zx, base);
             g.setColor(INK);
         }
         g.setFont(F.reg(Math.max(6f, 6f * s)));
-        g.setColor(MUTED);
+        // AT/PA der Kampftalente sind Spielwerte (kräftig), Proben-Kürzel nur Beschriftung (leise)
+        g.setColor(r.b.matches("\\d+(/\\d+)?") ? INK : MUTED);
         g.drawString(fit(g, r.b, probeW - 2), x + w - wertW - probeW, base);
         if (!r.werte.isEmpty()) {
             // Eigenschaftswerte etwas kräftiger als die Probe: das ist die Zahl, gegen die gewürfelt wird

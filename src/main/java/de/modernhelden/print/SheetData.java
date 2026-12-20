@@ -205,7 +205,7 @@ public final class SheetData {
         b.quelle = text(ge, "quelle");
         // mehrere gleiche Tiere in einem Eintrag (z. B. 2 Hunde): Anzahl vor den Namen
         int anz = (int) dbl(text(ge, "anzahl"));
-        if (anz > 1) b.name = anz + " × " + b.name;
+        if (anz > 1) b.name = anz + "× " + b.name;
         b.gattung = text(wesen, "gattung");
         b.familie = text(wesen, "familie");
         b.groesse = text(wesen, "groesse");
